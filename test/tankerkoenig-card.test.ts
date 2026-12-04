@@ -1185,6 +1185,39 @@ describe('TankerkoenigCard', () => {
       hass.services = { tankerkoenig: { get_opening_times: {} } };
     });
 
+    it('should take public holidays from the Holiday integration calendar', async () => {
+      // Friday 25 December 06:00, a holiday: the station opens on Saturday, not at 07:00 today.
+      vi.useFakeTimers({ toFake: ['Date'] });
+      vi.setSystemTime(new Date('2026-12-25T06:00:00'));
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' }, 'off');
+      station.states['binary_sensor.aral_status'].attributes.opening_times = [
+        { days: 'Täglich ausser Sonn- und Feiertagen', start_time: '07:00:00', end_time: '21:00:00' },
+      ];
+      Object.assign(station.entities, {
+        'calendar.deutschland_nw': { entity_id: 'calendar.deutschland_nw', platform: 'holiday' },
+      });
+      (hass.callWS as Mock).mockImplementation(async (message: { type: string; domain?: string }) =>
+        message.domain === 'calendar'
+          ? { response: { 'calendar.deutschland_nw': { events: [{ start: '2026-12-25', end: '2026-12-26' }] } } }
+          : {},
+      );
+      hass.services = {};
+
+      try {
+        await setupCard({}, station);
+        await settle();
+
+        expect(openingTimesCalls()[0][0]).toMatchObject({
+          domain: 'calendar',
+          service: 'get_events',
+          target: { entity_id: 'calendar.deutschland_nw' },
+        });
+        expect(element.shadowRoot?.querySelector('.badge')?.textContent).toBe('Opens tomorrow at 07:00');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('should show the opening times the action returns', async () => {
       const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
       answerWith({
@@ -2008,12 +2041,57 @@ describe('utils', () => {
 
     it('should drop a rule it only half understands instead of guessing', () => {
       // Reading only 'täglich' and 'So' out of this turned it into Sunday only - the opposite.
-      expect(utils.parseOpeningHours('täglich außer So 06:00-22:00')[0].days).toEqual([]);
+      expect(utils.parseOpeningHours('täglich bis auf So 06:00-22:00')[0].days).toEqual([]);
       const rules = utils.parseOpeningHours('werktags 06:00-22:00; So 08:00-20:00');
       // Sunday 05:00: the Sunday hours apply, not the weekday ones.
       expect(utils.getOpeningStatus(rules, false, new Date('2026-11-15T05:00:00'))).toMatchObject({
         status: 'opening_soon',
         timeMinutes: 8 * 60,
+      });
+    });
+
+    it('should take the days after "außer" away', () => {
+      expect(utils.parseOpeningHours('täglich außer So 06:00-22:00')[0]).toMatchObject({ days: [1, 2, 3, 4, 5, 6] });
+      expect(
+        utils.parseRawOpeningTimes([
+          { days: 'Täglich ausser Sonn- und Feiertagen', start_time: '07:00:00', end_time: '21:00:00' },
+        ])[0],
+      ).toMatchObject({ days: [1, 2, 3, 4, 5, 6], holidays: false });
+      expect(utils.parseOpeningHours('außer Mo 06:00-22:00')[0].days).toEqual([0, 2, 3, 4, 5, 6]);
+    });
+
+    it('should follow the holiday rules on a public holiday', () => {
+      // 2026-12-25 is a Friday and a holiday; 2026-12-24 a Thursday.
+      const holidays = new Set(['2026-12-25']);
+      const star = utils.parseRawOpeningTimes([
+        { days: 'Mo-Fr', start_time: '06:00:00', end_time: '22:00:00' },
+        { days: 'Samstag', start_time: '07:00:00', end_time: '22:00:00' },
+        { days: 'Sonntag, Feiertag', start_time: '08:30:00', end_time: '22:00:00' },
+      ]);
+      expect(star[2]).toMatchObject({ days: [0], holidays: true });
+      // Thursday night: tomorrow is a holiday, so it opens at the holiday time.
+      expect(utils.getOpeningStatus(star, false, new Date('2026-12-24T23:00:00'), holidays)).toMatchObject({
+        status: 'opening_soon',
+        timeMinutes: 8 * 60 + 30,
+        dayLabel: 'tomorrow',
+      });
+      // Without the calendar it is an ordinary Friday.
+      expect(utils.getOpeningStatus(star, false, new Date('2026-12-24T23:00:00'))).toMatchObject({
+        timeMinutes: 6 * 60,
+      });
+
+      // Closed on holidays: on the holiday morning it opens the next working day.
+      const supermarket = utils.parseRawOpeningTimes([
+        { days: 'Täglich ausser Sonn- und Feiertagen', start_time: '07:00:00', end_time: '21:00:00' },
+      ]);
+      expect(utils.getOpeningStatus(supermarket, false, new Date('2026-12-25T06:00:00'), holidays)).toMatchObject({
+        status: 'opening_soon',
+        timeMinutes: 7 * 60,
+        dayLabel: 'tomorrow',
+      });
+      expect(utils.getOpeningStatus(supermarket, true, new Date('2026-12-24T12:00:00'), holidays)).toMatchObject({
+        status: 'open',
+        timeMinutes: 21 * 60,
       });
     });
 
