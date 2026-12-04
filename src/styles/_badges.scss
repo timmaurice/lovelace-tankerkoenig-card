@@ -27,9 +27,9 @@
 }
 
 .badge-247 {
-  color: color-mix(in srgb, var(--state-binary_sensor-active-color, #009688) 80%, var(--primary-text-color));
-  background-color: color-mix(in srgb, var(--state-binary_sensor-active-color, #009688) 15%, transparent);
-  border: 1px solid color-mix(in srgb, var(--state-binary_sensor-active-color, #009688) 30%, transparent);
+  color: color-mix(in srgb, var(--teal-color, #009688) 80%, var(--primary-text-color));
+  background-color: color-mix(in srgb, var(--teal-color, #009688) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--teal-color, #009688) 30%, transparent);
 }
 
 .badge-open {
