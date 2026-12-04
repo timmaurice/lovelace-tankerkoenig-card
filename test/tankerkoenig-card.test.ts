@@ -2036,6 +2036,18 @@ describe('utils', () => {
       expect(res.timeMinutes).toBe(22 * 60);
     });
 
+    it('should show closed right after closing time while the sensor still says open', () => {
+      // 2026-11-24 is a Tuesday; the sensor has not refreshed since before 22:00 (#146).
+      const rules = utils.parseOpeningHours('06:00-22:00');
+      expect(utils.getOpeningStatus(rules, true, new Date('2026-11-24T22:00:00'))).toEqual({
+        status: 'opening_soon',
+        timeMinutes: 6 * 60,
+        dayLabel: 'tomorrow',
+      });
+      // Long past closing the sensor is trusted again (it may know about a late opening).
+      expect(utils.getOpeningStatus(rules, true, new Date('2026-11-24T23:30:00'))).toEqual({ status: 'open' });
+    });
+
     it('should not announce a closing time for a day that runs into the next one', () => {
       // Open around the clock Monday to Saturday, shorter on Sunday: not 24/7, but Monday
       // night does not close. It used to read "closes at 23:59" all day and "closes soon"

@@ -1,7 +1,7 @@
 services:
   homeassistant:
     container_name: ha-tankerkoenig-card-test
-    image: homeassistant/home-assistant:2026.11.2
+    image: homeassistant/home-assistant:2026.12.0
     volumes:
       - ./test/ha-config:/config
       - ./test/e2e/ha-fixture/custom_components/e2e_stations:/config/custom_components/e2e_stations:ro
