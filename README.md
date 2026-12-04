@@ -218,6 +218,8 @@ stations:
     name: My Favorite Station
 ```
 
+<!-- ha-marketplace:exclude-start -->
+
 ## Development
 
 <details>
@@ -270,6 +272,8 @@ npm ci && npx playwright install chromium && npm run test:e2e
 Global setup builds the card, starts the compose Home Assistant, onboards it through the API (user `admin` / `password`), registers the bundle as a Lovelace resource and adds a tiny fixture integration (`test/e2e/ha-fixture`) that provides the fuel-station devices. No Tankerkönig API key is needed. CI runs the same thing in `.github/workflows/e2e.yml`.
 
 </details>
+
+<!-- ha-marketplace:exclude-end -->
 
 ---
 
