@@ -574,6 +574,15 @@ export function getOpeningStatus(rules: OpeningRule[], isOpen: boolean, now: Dat
       if (activeRange) break;
     }
 
+    // The status sensor only refreshes every few minutes, so it can still say open just
+    // after closing time (#146). Within the closing-soon hour the hours win over the sensor.
+    const justClosed =
+      !activeRange &&
+      todayRules.some((rule) =>
+        rule.ranges.some((range) => range.endMin <= currentMin && currentMin - range.endMin <= 60),
+      );
+    if (justClosed) return getOpeningStatus(rules, false, now);
+
     if (activeRange) {
       // A day open until midnight that runs straight into a next day opening at midnight
       // (Mo-Sa 00:00-23:59:59) does not close at all, so there is no closing time to show.

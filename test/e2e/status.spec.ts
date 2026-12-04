@@ -76,6 +76,20 @@ test.describe('A station whose state the card cannot read', () => {
     await expect(card.locator('.station')).not.toHaveClass(/closed/);
   });
 
+  test('shows closed right after closing time while the status sensor still says open', async ({ page }) => {
+    // #146: the sensor refreshes every few minutes, so at 22:05 it can still say open.
+    await page.clock.setFixedTime(new Date('2026-11-24T22:05:00'));
+    const hours = [{ days: 'Mo-So', start_time: '06:00:00', end_time: '22:00:00' }];
+    // The action where Home Assistant has it, the attribute where it does not.
+    await stubOpeningTimes(page, { [station.status]: hours });
+    await setState(station.status, 'on', { friendly_name: `${STATION.name} Status`, opening_times: hours });
+    await page.goto(`/${urlPath}/0`);
+
+    const badge = page.locator('tankerkoenig-card').locator('.badge');
+    await expect(badge).toHaveText('Opens tomorrow at 6:00 AM', { timeout: 60_000 });
+    await expect(badge).toHaveClass(/badge-closed/);
+  });
+
   test('picks a station up when its entities only turn up later', async ({ page }) => {
     await page.goto(`/${urlPath}/0`);
     const card = page.locator('tankerkoenig-card');
