@@ -59,6 +59,17 @@ test.beforeAll(async () => {
           },
         ],
       },
+      {
+        title: 'No badge',
+        cards: [
+          {
+            type: 'custom:tankerkoenig-card',
+            title: 'E2E callout without badge',
+            show_opening_status: false,
+            stations: stations.map((station, index) => ({ device: station.deviceId, name: NAMES[index] })),
+          },
+        ],
+      },
     ],
   });
 });
@@ -177,5 +188,17 @@ test.describe('The opening-hours callout', () => {
     const arrowX = calloutBox.x + arrowLeft;
     expect(arrowX).toBeGreaterThanOrEqual(badgeBox.x - 1);
     expect(arrowX).toBeLessThanOrEqual(badgeBox.x + badgeBox.width + 1);
+  });
+
+  test('opens from the station name when the badge is hidden', async ({ page }) => {
+    await stubOpeningTimes(page, hoursByStatus());
+    // #114: without the badge nothing else led to the opening hours.
+    await page.goto(`/${urlPath}/1`);
+    const card = page.locator('tankerkoenig-card');
+    await expect(card.locator('ha-card')).toBeVisible({ timeout: 60_000 });
+    await expect(card.locator('.badge')).toHaveCount(0);
+
+    await card.locator('.station').first().locator('.station-name').click();
+    await expect(card.locator('.opening-hours-callout .opening-hours-time')).toHaveText('06:00-22:00');
   });
 });

@@ -841,6 +841,9 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
               >`;
             }
 
+            // With the badge hidden the name opens the hours, or they could not be reached (#114).
+            const isNameButton = Boolean(openingHours) && !badgeText;
+
             const capitalize = (str: string): string =>
               str ? str.toLowerCase().replace(/(?:^|\s|["'([{]|-)+\S/g, (match) => match.toUpperCase()) : '';
 
@@ -923,7 +926,16 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                 <div class="info">
                   <div class="row-1">
                     <div class="station-name-wrapper">
-                      <span class="station-name">${stationName}</span>
+                      <span
+                        class="station-name"
+                        @click=${isNameButton ? clickHandler : undefined}
+                        @keydown=${isNameButton ? handleBadgeKeydown : undefined}
+                        tabindex=${ifDefined(isNameButton ? '0' : undefined)}
+                        role=${ifDefined(isNameButton ? 'button' : undefined)}
+                        aria-expanded=${ifDefined(isNameButton ? String(this._expandedStations.has(stationId)) : undefined)}
+                        title=${ifDefined(isNameButton ? badgeTitle : undefined)}
+                        >${stationName}</span
+                      >
                     </div>
                   </div>
                   ${address ? html`<div class="row-2"><span class="address">${addressHtml}</span></div>` : ''}
