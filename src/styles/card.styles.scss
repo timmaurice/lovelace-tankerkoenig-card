@@ -152,6 +152,10 @@
   white-space: nowrap;
   width: 100%;
 
+  &[role='button'] {
+    cursor: pointer;
+  }
+
   // Only names the card measured as overflowing get the marquee; see _markOverflowingNames.
   &.can-marquee:hover {
     animation: marquee 5s linear infinite;

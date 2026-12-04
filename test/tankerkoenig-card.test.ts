@@ -1450,6 +1450,30 @@ describe('TankerkoenigCard', () => {
       expect(lines?.[1].querySelector('.opening-hours-time')?.textContent).toBe('08:30-18:00');
     });
 
+    it('should open the opening times from the station name when the badge is hidden', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+      station.states[`binary_sensor.aral_status`].attributes.opening_hours = 'Mo-Fr 06:00-22:00';
+      await setupCard({ show_opening_status: false }, station);
+
+      expect(element.shadowRoot?.querySelector('.badge')).toBeNull();
+      const name = element.shadowRoot?.querySelector('.station-name');
+      expect(name?.getAttribute('role')).toBe('button');
+      name?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, composed: true }));
+      await element.updateComplete;
+
+      expect(element.shadowRoot?.querySelector('.opening-hours-callout')?.textContent).toContain('06:00-22:00');
+      expect(name?.getAttribute('aria-expanded')).toBe('true');
+    });
+
+    it('should leave the station name a plain label while the badge opens the hours', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+      station.states[`binary_sensor.aral_status`].attributes.opening_hours = 'Mo-Fr 06:00-22:00';
+      await setupCard({}, station);
+
+      expect(element.shadowRoot?.querySelector('.badge')?.getAttribute('role')).toBe('button');
+      expect(element.shadowRoot?.querySelector('.station-name')?.hasAttribute('role')).toBe(false);
+    });
+
     it('should toggle opening times callout when status badge is clicked', async () => {
       const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
       station.states[`binary_sensor.aral_status`].attributes.opening_hours = 'Mo-Fr 06:00-22:00';
