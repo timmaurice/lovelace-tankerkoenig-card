@@ -178,6 +178,8 @@ If you added `stylesheet.css` as a dashboard resource for an earlier version, yo
 
 The opening times come from the `tankerkoenig.get_opening_times` action when your Home Assistant provides it. The card asks for all stations at once and asks again only every six hours. Without the action it falls back to the `opening_hours`, `opening_times` or `opening_hours_status` attribute of the station's status entity. Click the badge to open a callout with the opening hours; it only opens when opening times are known.
 
+Public holidays come from the [Holiday](https://www.home-assistant.io/integrations/holiday/) integration: when it is set up, the card finds its calendar on its own and uses a station's holiday hours ("Sonntag, Feiertag") or leaves out the hours that skip holidays ("außer Feiertag"). The calendar is the one for your own state, which is also the station's for stations nearby.
+
 ### Station Object Parameters
 
 | Name     | Type   | Required     | Description                                          |

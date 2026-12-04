@@ -96,6 +96,8 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
   @state() private _priceChanges: Record<string, 'up' | 'down'> = {};
   @state() private _expandedStations: Set<string> = new Set();
   @state() private _openingTimes: Record<string, RawOpeningTime[]> = {};
+  @state() private _holidays: ReadonlySet<string> = new Set();
+  private _holidaysFetchedAt = 0;
   private _openingTimesFetchedAt = 0;
   private _openingTimesPending = false;
   private _openingTimesFor = '';
@@ -376,6 +378,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
       changedProperties.has('_expandedStations') ||
       changedProperties.has('_priceChanges') ||
       changedProperties.has('_openingTimes') ||
+      changedProperties.has('_holidays') ||
       changedProperties.has('_pricesFit')
     ) {
       // Home Assistant sets the config before it sets a hass, and the cache is built out of
@@ -562,6 +565,38 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
   private _refreshOpeningTimes(): void {
     if (Date.now() - this._openingTimesFetchedAt >= OPENING_TIMES_REFRESH_MS) {
       void this._fetchOpeningTimes();
+    }
+    if (Date.now() - this._holidaysFetchedAt >= OPENING_TIMES_REFRESH_MS) {
+      void this._fetchHolidays();
+    }
+  }
+
+  // The public holidays of the next week from the Holiday integration's calendar, which is set
+  // up for the user's own country and state. Without one, holidays are not told apart.
+  private async _fetchHolidays(): Promise<void> {
+    const calendar = Object.values(this.hass?.entities ?? {}).find(
+      (entity) => entity.platform === 'holiday' && entity.entity_id.startsWith('calendar.'),
+    )?.entity_id;
+    if (!calendar) return;
+
+    this._holidaysFetchedAt = Date.now();
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start);
+    end.setDate(end.getDate() + 8);
+    try {
+      const result = await this.hass.callWS<{ response?: Record<string, { events?: { start: string }[] }> }>({
+        type: 'call_service',
+        domain: 'calendar',
+        service: 'get_events',
+        target: { entity_id: calendar },
+        service_data: { start_date_time: start.toISOString(), end_date_time: end.toISOString() },
+        return_response: true,
+      });
+      // All-day events start with their date, YYYY-MM-DD.
+      this._holidays = new Set((result?.response?.[calendar]?.events ?? []).map((event) => event.start.slice(0, 10)));
+    } catch (error) {
+      console.warn('tankerkoenig-card: could not load holidays', error);
     }
   }
 
@@ -782,7 +817,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
               badgeClass = 'badge-unknown';
               badgeText = localize(this.hass, 'component.tankerkoenig-card.card.status_unknown');
             } else if (openingHours && showOpeningStatus) {
-              const status = getOpeningStatus(rules, isOpen === true);
+              const status = getOpeningStatus(rules, isOpen === true, new Date(), this._holidays);
               // A time is only ever rendered when the parser actually found one. Without this
               // guard an open station whose current time falls outside every parsed range was
               // labelled "Schliesst um " with a blank where the time should be.

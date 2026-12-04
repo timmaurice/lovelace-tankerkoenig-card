@@ -378,6 +378,8 @@ export interface TimeRange {
 export interface OpeningRule {
   days: number[];
   ranges: TimeRange[];
+  /** true: the rule names public holidays ("Sonntag, Feiertag"); false: it excludes them ("außer Feiertag"). */
+  holidays?: boolean;
 }
 
 export interface OpeningStatusResult {
@@ -421,7 +423,10 @@ const DAY_MAP: Record<string, number> = {
 // Holiday tokens are recognised, but deliberately map to no weekday at all. They used to map
 // to Sunday, which made a "Feiertag 08:00-20:00" line dictate the card's Sunday hours - a
 // station closed on Sundays was then reported as opening at 08:00 every Sunday.
-const HOLIDAY_TOKENS = new Set(['feiertag', 'feiertage', 'feiertags', 'fei', 'holiday', 'holidays']);
+const HOLIDAY_TOKENS = new Set(['feiertag', 'feiertage', 'feiertagen', 'feiertags', 'fei', 'holiday', 'holidays']);
+
+// "Täglich außer Sonn- und Feiertagen": the days after the word are taken away.
+const EXCEPT = /(?:^|\s)(?:außer|ausser|except)(?:\s|$)/;
 
 // Words that stand for several days at once. 'werktags' is Monday to Saturday in German.
 const DAY_GROUPS: Record<string, number[]> = {
@@ -477,21 +482,15 @@ export function parseOpeningHours(str: string): OpeningRule[] {
       continue;
     }
 
-    let days: number[] = [0, 1, 2, 3, 4, 5, 6];
-    if (dayStr) {
-      days = parseDays(dayStr);
-    }
-
-    rules.push({ days, ranges: timeRanges });
+    rules.push({ ...(dayStr ? parseDays(dayStr) : { days: [...WHOLE_WEEK] }), ranges: timeRanges });
   }
 
   return rules;
 }
 
-function parseDays(dayStr: string): number[] {
+function readDays(dayStr: string): { days: number[]; recognised: boolean; unknown: boolean; holidays: boolean } {
   const days: number[] = [];
   const parts = dayStr
-    .toLowerCase()
     // "Sonn- und Feiertags": a hyphen before "und" elides a word, it is not a day range.
     .replace(/-\s+(?=und\b)/g, ' ')
     .replace(/\s*-\s*/g, '-')
@@ -500,11 +499,13 @@ function parseDays(dayStr: string): number[] {
   // which is not the same as a rule whose day names we failed to understand at all.
   let recognised = false;
   let unknown = false;
+  let holidays = false;
 
   for (const part of parts) {
     if (!part || part === 'und') continue;
     if (HOLIDAY_TOKENS.has(part.trim())) {
       recognised = true;
+      holidays = true;
       continue;
     }
     if (DAY_GROUPS[part]) {
@@ -538,15 +539,63 @@ function parseDays(dayStr: string): number[] {
     }
   }
 
-  // Known days next to a word we cannot read ("täglich außer So") may mean the opposite of
-  // what we would guess, so the rule applies to no day and the badge falls back to Open/Closed.
-  if (recognised && unknown) return [];
-  if (days.length > 0) return days;
-  // Nothing we could read - assume the hours are meant for every day, as before.
-  return recognised ? [] : [0, 1, 2, 3, 4, 5, 6];
+  return { days, recognised, unknown, holidays };
 }
 
-export function getOpeningStatus(rules: OpeningRule[], isOpen: boolean, now: Date = new Date()): OpeningStatusResult {
+function parseDays(dayStr: string): Pick<OpeningRule, 'days' | 'holidays'> {
+  const [includedStr, excludedStr] = dayStr.toLowerCase().split(EXCEPT);
+  const included = readDays(includedStr);
+
+  if (excludedStr !== undefined) {
+    const excluded = readDays(excludedStr);
+    if (included.unknown || excluded.unknown) return { days: [] };
+    // "außer So" on its own means every other day.
+    const base = included.recognised ? included.days : WHOLE_WEEK;
+    return {
+      days: base.filter((day) => !excluded.days.includes(day)),
+      holidays: excluded.holidays ? false : included.holidays || undefined,
+    };
+  }
+
+  const holidays = included.holidays || undefined;
+  // Known days next to a word we cannot read may mean the opposite of what we would guess,
+  // so the rule applies to no day and the badge falls back to Open/Closed.
+  if (included.recognised && included.unknown) return { days: [] };
+  if (included.days.length > 0) return { days: included.days, holidays };
+  // Nothing we could read - assume the hours are meant for every day, as before.
+  return included.recognised ? { days: [], holidays } : { days: [...WHOLE_WEEK] };
+}
+
+/** A local calendar date as YYYY-MM-DD, the form Home Assistant gives all-day events. */
+export function dateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * The rules for one day. On a public holiday the rules that name holidays win; without such
+ * a rule the weekday's rules apply, except those that leave holidays out.
+ */
+function rulesForDay(rules: OpeningRule[], date: Date, holidays: ReadonlySet<string>): OpeningRule[] {
+  const day = date.getDay();
+  if (!holidays.has(dateKey(date))) return rules.filter((rule) => rule.days.includes(day));
+  const holidayRules = rules.filter((rule) => rule.holidays === true);
+  return holidayRules.length > 0
+    ? holidayRules
+    : rules.filter((rule) => rule.holidays !== false && rule.days.includes(day));
+}
+
+function addDays(date: Date, days: number): Date {
+  const next = new Date(date);
+  next.setDate(next.getDate() + days);
+  return next;
+}
+
+export function getOpeningStatus(
+  rules: OpeningRule[],
+  isOpen: boolean,
+  now: Date = new Date(),
+  holidays: ReadonlySet<string> = new Set(),
+): OpeningStatusResult {
   if (rules.length === 0) {
     return { status: isOpen ? 'open' : 'closed' };
   }
@@ -555,7 +604,7 @@ export function getOpeningStatus(rules: OpeningRule[], isOpen: boolean, now: Dat
   const currentMin = now.getHours() * 60 + now.getMinutes();
 
   if (isOpen) {
-    const todayRules = rules.filter((r) => r.days.includes(today));
+    const todayRules = rulesForDay(rules, now, holidays);
     let activeRange: TimeRange | null = null;
 
     for (const rule of todayRules) {
@@ -586,10 +635,9 @@ export function getOpeningStatus(rules: OpeningRule[], isOpen: boolean, now: Dat
     if (activeRange) {
       // A day open until midnight that runs straight into a next day opening at midnight
       // (Mo-Sa 00:00-23:59:59) does not close at all, so there is no closing time to show.
-      const tomorrow = (today + 1) % 7;
       const runsIntoTomorrow =
         activeRange.endMin >= LAST_MINUTE_OF_DAY &&
-        rules.some((rule) => rule.days.includes(tomorrow) && rule.ranges.some((range) => range.startMin === 0));
+        rulesForDay(rules, addDays(now, 1), holidays).some((rule) => rule.ranges.some((range) => range.startMin === 0));
       if (runsIntoTomorrow) return { status: 'open' };
 
       const minutesLeft =
@@ -615,7 +663,7 @@ export function getOpeningStatus(rules: OpeningRule[], isOpen: boolean, now: Dat
 
     return { status: 'open' };
   } else {
-    const todayRules = rules.filter((r) => r.days.includes(today));
+    const todayRules = rulesForDay(rules, now, holidays);
     let nextRangeToday: TimeRange | null = null;
     let minDiffToday = Infinity;
 
@@ -641,7 +689,7 @@ export function getOpeningStatus(rules: OpeningRule[], isOpen: boolean, now: Dat
 
     for (let i = 1; i <= 7; i++) {
       const nextDay = (today + i) % 7;
-      const nextDayRules = rules.filter((r) => r.days.includes(nextDay));
+      const nextDayRules = rulesForDay(rules, addDays(now, i), holidays);
       let earliestRange: TimeRange | null = null;
       let minStartMin = Infinity;
 
@@ -714,10 +762,8 @@ export function parseRawOpeningTimes(rawTimes: RawOpeningTime[]): OpeningRule[] 
     const startMin = parseInt(startParts[0], 10) * 60 + parseInt(startParts[1], 10);
     const endMin = parseInt(endParts[0], 10) * 60 + parseInt(endParts[1], 10);
 
-    const days = item.days ? parseDays(item.days) : [0, 1, 2, 3, 4, 5, 6];
-
     rules.push({
-      days,
+      ...(item.days ? parseDays(item.days) : { days: [...WHOLE_WEEK] }),
       ranges: [{ startMin, endMin }],
     });
   }
