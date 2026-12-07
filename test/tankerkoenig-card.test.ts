@@ -1947,6 +1947,7 @@ describe('utils', () => {
         'TotalEnergies Autohof',
         'TotalEnergies Truckstop',
         'K+K Klaas & Kock',
+        'RATIO',
       ];
       const bundledLogos = Object.keys(import.meta.glob('../src/gasstation_logos/*.png')).map((path) =>
         path.slice(path.lastIndexOf('/') + 1),

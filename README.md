@@ -119,6 +119,7 @@ Some of the supported brands include:
 - Q1 _(incl. Automaten-Tankstelle)_
 - Raiffeisen
 - RAN
+- RATIO
 - Roth Energie
 - SB-Tank
 - Schillhorn
