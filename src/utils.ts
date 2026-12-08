@@ -630,7 +630,7 @@ export function getOpeningStatus(
       todayRules.some((rule) =>
         rule.ranges.some((range) => range.endMin <= currentMin && currentMin - range.endMin <= 60),
       );
-    if (justClosed) return getOpeningStatus(rules, false, now);
+    if (justClosed) return getOpeningStatus(rules, false, now, holidays);
 
     if (activeRange) {
       // A day open until midnight that runs straight into a next day opening at midnight

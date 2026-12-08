@@ -2120,6 +2120,19 @@ describe('utils', () => {
       });
     });
 
+    it('should keep the holidays when the sensor still says open after closing time', () => {
+      // Thursday 24 December 21:10, the sensor has not caught up yet. 25 and 26 December are
+      // holidays and 27 December a Sunday, so the station opens on Monday, not tomorrow.
+      const holidays = new Set(['2026-12-25', '2026-12-26']);
+      const supermarket = utils.parseRawOpeningTimes([
+        { days: 'Täglich ausser Sonn- und Feiertagen', start_time: '07:00:00', end_time: '21:00:00' },
+      ]);
+      const now = new Date('2026-12-24T21:10:00');
+      const closed = utils.getOpeningStatus(supermarket, false, now, holidays);
+      expect(closed).toMatchObject({ timeMinutes: 7 * 60, dayLabel: '1' });
+      expect(utils.getOpeningStatus(supermarket, true, now, holidays)).toEqual(closed);
+    });
+
     it('should parse comma-separated days correctly', () => {
       const rules = utils.parseOpeningHours('Mo, Di, Mi: 07:00-20:00');
       expect(rules.length).toBe(1);
