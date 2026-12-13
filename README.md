@@ -7,13 +7,15 @@
 [![GH-code-size](https://img.shields.io/github/languages/code-size/timmaurice/lovelace-tankerkoenig-card.svg?style=flat-square)](https://github.com/timmaurice/lovelace-tankerkoenig-card)
 ![GitHub](https://img.shields.io/github/license/timmaurice/lovelace-tankerkoenig-card?style=flat-square)
 
-A custom Lovelace card for Home Assistant to display fuel prices from [Tankerkönig](https://www.tankerkoenig.de/) sensors.
+A custom Lovelace card for Home Assistant to display fuel prices from [Tankerkönig](https://www.tankerkoenig.de/) and Italian [Osservaprezzi Carburanti](https://github.com/casungo/osservaprezzi-carburanti-ha) sensors.
 
 <img src="https://raw.githubusercontent.com/timmaurice/lovelace-tankerkoenig-card/main/image.png" alt="Card Screenshot" width="500" />
 
 ## Features
 
-- Displays prices for multiple fuel stations from the [Tankerkönig integration](https://www.home-assistant.io/integrations/tankerkoenig/).
+- Displays prices for multiple fuel stations from the [Tankerkönig integration](https://www.home-assistant.io/integrations/tankerkoenig/) and the [Osservaprezzi Carburanti integration](https://github.com/casungo/osservaprezzi-carburanti-ha) (including mixed cards).
+- Automatic fuel discovery for Osservaprezzi (`benzina_self`, `gasolio_self`, `gpl_served`, `metano_served`, `hvolution_self`, etc.), defaulting to `Self` fuels plus served-only fuels without duplicates.
+- Native Osservaprezzi support for MIMIT `last_update`, `price_direction` indicators, `price_is_stale` warnings, GPS coordinates from `location` sensors, and opening status from `open_closed` / `next_change` sensors.
 - Sort stations by price for a specific fuel type.
 - Show only the X cheapest stations based on a selected fuel type.
 - Show/hide station address (with clickable maps navigation link) and last updated timestamp.
@@ -31,6 +33,7 @@ The editor is available in the following languages:
 
 - English
 - German
+- Italian
 - Ukrainian
 
 <details>
@@ -77,16 +80,19 @@ The card automatically displays logos for many gas station brands. The logo is d
 Some of the supported brands include:
 
 - Access
-- Agip eni
+- Agip eni _(incl. Agip, Eni, Enilive)_
 - Allguth
 - Aral _(incl. Jantzon)_
 - Avia _(incl. Xpress)_
 - BayWa
 - Bell Oil
+- Beyfin
 - BFT
 - Calpam
 - citi oil
 - Classic
+- Conad
+- Coop _(incl. Enercoop)_
 - E-Center
 - ED
 - Edeka
@@ -102,6 +108,7 @@ Some of the supported brands include:
 - Hessol
 - Hornbach
 - Hoyer
+- IP _(incl. IP Matic, Italiana Petroli, API-IP)_
 - Jet
 - Joiss
 - K+K Klaas & Kock
@@ -117,9 +124,11 @@ Some of the supported brands include:
 - ORLEN / ORLEN Express
 - PIN _(incl. Service-Station)_
 - Q1 _(incl. Automaten-Tankstelle)_
+- Q8 _(incl. Q8 Easy, Kuwait Petroleum)_
 - Raiffeisen
 - RAN
 - RATIO
+- Repsol
 - Roth Energie
 - SB-Tank
 - Schillhorn
@@ -130,10 +139,11 @@ Some of the supported brands include:
 - Sprint
 - Star
 - SVG
+- Tamoil
 - Team
 - TinQ
 - Trigema
-- Total
+- Total _(incl. TotalErg)_
 - TotalEnergies _(incl. Autohof, Truckstop)_
 - V-Markt
 - Westfalen
@@ -150,30 +160,30 @@ If you added `stylesheet.css` as a dashboard resource for an earlier version, yo
 
 ## Configuration
 
-| Name                        | Type                                | Default                     | Description                                                                                                                        |
-| --------------------------- | ----------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| `type`                      | string                              | **Required**                | `custom:tankerkoenig-card`                                                                                                         |
-| `title`                     | string                              | `(none)`                    | The title of the card.                                                                                                             |
-| `stations`                  | list (string or object)             | **Required**                | A list of device IDs. To set a custom name or logo, use an object: `{ device: '...', name: '...', logo: '...' }`.                  |
-| `show_address`              | boolean                             | `(unset)`                   | Deprecated. `false` still hides the whole address; use `show_street`/`show_postcode`/`show_city` instead.                          |
-| `show_street`               | boolean                             | `true`                      | Show the street and house number of the station.                                                                                   |
-| `show_postcode`             | boolean                             | `true`                      | Show the postcode of the station.                                                                                                  |
-| `show_city`                 | boolean                             | `true`                      | Show the city of the station.                                                                                                      |
-| `clickable_addresses`       | boolean                             | `false`                     | Make addresses clickable links that open in your preferred navigation / maps application.                                          |
-| `map_provider`              | 'google', 'apple', 'waze'           | `'google'`                  | Used alongside `clickable_addresses` to choose which map app opens.                                                                |
-| `show_last_updated`         | boolean                             | `false`                     | Show the last updated timestamp for the station.                                                                                   |
-| `show_price_changes`        | boolean                             | `false`                     | Show an indicator for price increases or decreases.                                                                                |
-| `fuel_types`                | list ('e5' \| 'e10' \| 'diesel')    | `['diesel', 'e10', 'e5']`   | The order in which to display the fuel types.                                                                                      |
-| `hide_unavailable_stations` | boolean                             | `false`                     | Hide stations that are currently closed. The key keeps its old name; the editor calls it "Hide Closed Stations".                   |
-| `sort_by`                   | 'e5' \| 'e10' \| 'diesel' \| 'none' | `'none'`                    | Sort stations by the price of the selected fuel type.                                                                              |
-| `show_only_cheapest`        | boolean                             | `false`                     | Show only the cheapest station(s). Requires `sort_by` to be set to a fuel type.                                                    |
-| `show_only_cheapest_count`  | number                              | `1`                         | The number of cheapest stations to show when `show_only_cheapest` is enabled.                                                      |
-| `show_prices_side_by_side`  | boolean                             | `false`                     | Show prices side by side on narrow cards where they fit beside the station name, shrunk a little if need be; otherwise they stack. |
-| `price_bg_color`            | string                              | `var(--divider-color)`      | The background color of the price display.                                                                                         |
-| `price_font_color`          | string                              | `var(--primary-text-color)` | The font color of the price display.                                                                                               |
-| `font_scale`                | number                              | `100`                       | A percentage to scale the font size of the price and fuel type (e.g., `80` for 80%).                                               |
-| `show_24_7_badge`           | boolean                             | `true`                      | Show 24/7 Badge for open 24/7 stations.                                                                                            |
-| `show_opening_status`       | boolean                             | `true`                      | Show Opening Status badge (Closes soon / Opens at).                                                                                |
+| Name                        | Type                      | Default                                      | Description                                                                                                                                         |
+| --------------------------- | ------------------------- | -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `type`                      | string                    | **Required**                                 | `custom:tankerkoenig-card`                                                                                                                          |
+| `title`                     | string                    | `(none)`                                     | The title of the card.                                                                                                                              |
+| `stations`                  | list (string or object)   | **Required**                                 | A list of device IDs. To set a custom name or logo, use an object: `{ device: '...', name: '...', logo: '...' }`.                                   |
+| `show_address`              | boolean                   | `(unset)`                                    | Deprecated. `false` still hides the whole address; use `show_street`/`show_postcode`/`show_city` instead.                                           |
+| `show_street`               | boolean                   | `true`                                       | Show the street and house number of the station.                                                                                                    |
+| `show_postcode`             | boolean                   | `true`                                       | Show the postcode of the station.                                                                                                                   |
+| `show_city`                 | boolean                   | `true`                                       | Show the city of the station.                                                                                                                       |
+| `clickable_addresses`       | boolean                   | `false`                                      | Make addresses clickable links that open in your preferred navigation / maps application.                                                           |
+| `map_provider`              | 'google', 'apple', 'waze' | `'google'`                                   | Used alongside `clickable_addresses` to choose which map app opens.                                                                                 |
+| `show_last_updated`         | boolean                   | `false`                                      | Show the last updated timestamp for the station.                                                                                                    |
+| `show_price_changes`        | boolean                   | `false`                                      | Show an indicator for price increases or decreases.                                                                                                 |
+| `fuel_types`                | list (string)             | `['diesel', 'e10', 'e5']` or auto-discovered | The order in which to display the fuel types (e.g. `e5`, `e10`, `diesel`, or Osservaprezzi keys like `benzina_self`, `gasolio_self`, `gpl_served`). |
+| `hide_unavailable_stations` | boolean                   | `false`                                      | Hide stations that are currently closed. The key keeps its old name; the editor calls it "Hide Closed Stations".                                    |
+| `sort_by`                   | string \| `'none'`        | `'none'`                                     | Sort stations by the price of the selected fuel type (e.g. `e5`, `benzina_self`, `gasolio_self`).                                                   |
+| `show_only_cheapest`        | boolean                   | `false`                                      | Show only the cheapest station(s). Requires `sort_by` to be set to a fuel type.                                                                     |
+| `show_only_cheapest_count`  | number                    | `1`                                          | The number of cheapest stations to show when `show_only_cheapest` is enabled.                                                                       |
+| `show_prices_side_by_side`  | boolean                   | `false`                                      | Show prices side by side on narrow cards where they fit beside the station name, shrunk a little if need be; otherwise they stack.                  |
+| `price_bg_color`            | string                    | `var(--divider-color)`                       | The background color of the price display.                                                                                                          |
+| `price_font_color`          | string                    | `var(--primary-text-color)`                  | The font color of the price display.                                                                                                                |
+| `font_scale`                | number                    | `100`                                        | A percentage to scale the font size of the price and fuel type (e.g., `80` for 80%).                                                                |
+| `show_24_7_badge`           | boolean                   | `true`                                       | Show 24/7 Badge for open 24/7 stations.                                                                                                             |
+| `show_opening_status`       | boolean                   | `true`                                       | Show Opening Status badge (Closes soon / Opens at).                                                                                                 |
 
 ### Opening Times
 
@@ -217,6 +227,26 @@ stations:
   # Station with custom name
   - device: 99a4943a53c159a2995573795447463d
     name: My Favorite Station
+```
+
+#### Osservaprezzi Carburanti (Italy)
+
+```yaml
+type: custom:tankerkoenig-card
+title: Prezzi Carburanti
+show_last_updated: true
+show_price_changes: true
+clickable_addresses: true
+sort_by: benzina_self
+fuel_types:
+  - benzina_self
+  - gasolio_self
+  - gpl_served
+  - metano_served
+stations:
+  - <osservaprezzi_device_id_1>
+  - device: <osservaprezzi_device_id_2>
+    name: Eni Via Roma
 ```
 
 <!-- ha-marketplace:exclude-start -->

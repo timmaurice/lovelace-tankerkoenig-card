@@ -261,9 +261,39 @@ export function entityProblemMessage(hass: HomeAssistant, resolved: ResolvedEnti
 const LOGO_BASE_URL =
   'https://raw.githubusercontent.com/timmaurice/lovelace-tankerkoenig-card/main/src/gasstation_logos/';
 
-const BRAND_PREFIXES = ['globus', 'raiffeisen', 'svg', 'orlen', 'bft', 'pin', 'q1', 'totalenergies'];
+const BRAND_PREFIXES = [
+  'globus',
+  'raiffeisen',
+  'svg',
+  'orlen',
+  'bft',
+  'pin',
+  'q1',
+  'totalenergies',
+  'q8',
+  'tamoil',
+  'repsol',
+  'conad',
+  'beyfin',
+];
 
-const BRAND_ALIASES: Record<string, string> = { 'tankstelle-gruene': 'gruene' };
+const BRAND_ALIASES: Record<string, string> = {
+  'tankstelle-gruene': 'gruene',
+  eni: 'agip-eni',
+  agip: 'agip-eni',
+  agipeni: 'agip-eni',
+  'eni-station': 'agip-eni',
+  enilive: 'agip-eni',
+  kuwait: 'q8',
+  'kuwait-petroleum': 'q8',
+  q8easy: 'q8',
+  'ip-matic': 'ip',
+  'italiana-petroli': 'ip',
+  'api-ip': 'ip',
+  'gruppo-api': 'ip',
+  totalerg: 'total',
+  enercoop: 'coop',
+};
 
 const UMLAUTS: Record<string, string> = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss' };
 

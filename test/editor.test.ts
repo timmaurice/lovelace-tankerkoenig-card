@@ -449,4 +449,99 @@ describe('TankerkoenigCardEditor', () => {
       expect(eventDetails.config.stations).toEqual(['device-2', 'device-3', 'device-1']);
     });
   });
+
+  describe('Osservaprezzi Carburanti support', () => {
+    it('includes Osservaprezzi stations and excludes the Hub device in the stations selector', () => {
+      element.hass = {
+        ...element.hass,
+        devices: {
+          'tk-1': { id: 'tk-1', name: 'Aral', identifiers: [['tankerkoenig', 'tk-1']] },
+          'op-hub': {
+            id: 'op-hub',
+            name: 'Osservaprezzi Carburanti',
+            identifiers: [['osservaprezzi_carburanti', 'hub']],
+          },
+          'op-1': { id: 'op-1', name: 'Eni Roma', identifiers: [['osservaprezzi_carburanti', '54233']] },
+        },
+        entities: {
+          'sensor.aral_e5': { entity_id: 'sensor.aral_e5', device_id: 'tk-1', platform: 'tankerkoenig' },
+          'sensor.hub_cheapest': {
+            entity_id: 'sensor.hub_cheapest',
+            device_id: 'op-hub',
+            platform: 'osservaprezzi_carburanti',
+          },
+          'sensor.eni_benzina_self': {
+            entity_id: 'sensor.eni_benzina_self',
+            device_id: 'op-1',
+            platform: 'osservaprezzi_carburanti',
+          },
+        },
+        states: {},
+      } as unknown as HomeAssistant;
+
+      const schema = element['_getStationsSchema']() as Array<{
+        selector: { select: { options: Array<{ value: string; label: string }> } };
+      }>;
+      const values = schema[0].selector.select.options.map((opt) => opt.value);
+      expect(values).toEqual(['tk-1', 'op-1']);
+    });
+
+    it('discovers dynamic fuel options, preserves offline keys, and prunes dynamic Osservaprezzi defaults', () => {
+      element.hass = {
+        ...element.hass,
+        language: 'it',
+        devices: {
+          'op-1': { id: 'op-1', name: 'Eni Roma', identifiers: [['osservaprezzi_carburanti', '54233']] },
+        },
+        entities: {
+          'sensor.eni_benzina_self': {
+            entity_id: 'sensor.eni_benzina_self',
+            device_id: 'op-1',
+            platform: 'osservaprezzi_carburanti',
+          },
+          'sensor.eni_gpl_servito': {
+            entity_id: 'sensor.eni_gpl_servito',
+            device_id: 'op-1',
+            platform: 'osservaprezzi_carburanti',
+          },
+        },
+        states: {
+          'sensor.eni_benzina_self': {
+            entity_id: 'sensor.eni_benzina_self',
+            state: '1.799',
+            attributes: { fuel_type_name: 'Benzina', service_mode: 'self', station_brand: 'Eni' },
+          },
+          'sensor.eni_gpl_servito': {
+            entity_id: 'sensor.eni_gpl_servito',
+            state: '0.729',
+            attributes: { fuel_type_name: 'GPL', service_mode: 'served', station_brand: 'Eni' },
+          },
+        },
+      } as unknown as HomeAssistant;
+
+      element.setConfig({
+        type: 'custom:tankerkoenig-card',
+        stations: ['op-1'],
+        fuel_types: ['benzina_self', 'gpl_served', 'metano_served'],
+      });
+
+      const ctx = element['_getConfiguredFuelContext']();
+      expect(ctx.defaultFuelTypes).toEqual(['benzina_self', 'gpl_served']);
+      expect(ctx.fuelOptions).toEqual([
+        { value: 'benzina_self', label: 'Benzina Self' },
+        { value: 'gpl_served', label: 'GPL Servito' },
+        { value: 'metano_served', label: 'Metano Servito' },
+      ]);
+      expect(element['_getBrandFromDevice']('op-1')).toBe('Eni');
+
+      const fireEventSpy = vi.spyOn(utils, 'fireEvent');
+      element['_valueChanged']({
+        detail: { value: { fuel_types: ['benzina_self', 'gpl_served'], show_price_changes: true } },
+      });
+      const saved = (fireEventSpy.mock.calls.at(-1)?.[2] as { config: TankerkoenigCardConfig }).config;
+      expect('fuel_types' in saved).toBe(false);
+      expect(saved.show_price_changes).toBe(true);
+      fireEventSpy.mockRestore();
+    });
+  });
 });

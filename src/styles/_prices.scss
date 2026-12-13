@@ -16,6 +16,7 @@
   cursor: pointer;
   display: flex;
   flex-direction: column;
+  min-width: 4.4em;
   padding: 4px 6px;
   transition:
     transform 0.15s ease,
@@ -29,6 +30,11 @@
   &.e10,
   &.e5 {
     min-width: 3.6em;
+  }
+
+  &.price-stale {
+    border: 1px dashed var(--warning-color, #ff9800);
+    opacity: 0.75;
   }
 
   &:hover {
@@ -88,6 +94,16 @@
   content: '▼';
 }
 
+.price-stale-indicator {
+  color: var(--warning-color, #ff9800);
+  font-size: 0.85em;
+  margin-left: 3px;
+
+  &::after {
+    content: '⚠';
+  }
+}
+
 @container tankerkoenig-card (max-width: 400px) {
   .prices {
     display: flex;
@@ -98,6 +114,7 @@
   .price-container {
     flex-direction: row;
     justify-content: flex-end;
+    min-width: 0;
     width: auto;
 
     &.diesel,
@@ -117,6 +134,7 @@
   .prices.prices-side-by-side .price-container {
     display: flex;
     flex-direction: column;
+    min-width: 4.4em;
 
     &.diesel {
       min-width: 4.4em;

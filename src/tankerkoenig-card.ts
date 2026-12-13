@@ -24,6 +24,7 @@ import {
   resolveLogoUrl,
   parseOpeningHours,
   getOpeningStatus,
+  OpeningStatusResult,
   isOpenAroundTheClock,
   formatRawOpeningTimes,
   parseRawOpeningTimes,
@@ -35,6 +36,23 @@ import {
   migrateShowAddress,
   fitPrices,
 } from './utils';
+import {
+  TANKERKOENIG_PLATFORM,
+  OSSERVAPREZZI_PLATFORM,
+  SUPPORTED_PLATFORMS,
+  StationProvider,
+  FuelEntityInfo,
+  normalizeFuelKey,
+  extractFuelInfo,
+  isOsservaprezziStatusEntity,
+  isOsservaprezziLocationEntity,
+  isOsservaprezziNextChangeEntity,
+  isSupportedStationDevice,
+  computeDefaultFuelTypes,
+  formatFuelLabel,
+  parseOsservaprezziAddress,
+  getOpeningStatusFromNextChange,
+} from './providers';
 import styles from './styles/card.styles.scss';
 import digitalFont from './styles/digital-font.scss';
 
@@ -43,12 +61,13 @@ export interface LovelaceHelpers {
 }
 
 interface Station {
-  e5?: string;
-  e10?: string;
-  diesel?: string;
+  provider: StationProvider;
+  fuels: Record<string, FuelEntityInfo>;
   name?: string;
   logo?: string;
   status?: string;
+  location?: string;
+  nextChange?: string;
 }
 
 type LovelaceCardConstructor = new () => LovelaceCard;
@@ -152,34 +171,50 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
    * @returns A minimal starting configuration.
    */
   public static getStubConfig(hass?: HomeAssistant, entities?: string[]): Record<string, unknown> {
-    const fromRegistry = Object.entries(hass?.entities ?? {})
-      .filter(([entityId, entry]) => entry.platform === 'tankerkoenig' && entityId.startsWith('sensor.'))
-      .map(([, entry]) => entry.device_id);
+    const isValidEntry = (entry: HomeAssistant['entities'][string] | undefined): entry is NonNullable<typeof entry> =>
+      Boolean(
+        entry?.platform &&
+        SUPPORTED_PLATFORMS.has(entry.platform) &&
+        entry.device_id &&
+        hass &&
+        isSupportedStationDevice(hass, entry.device_id),
+      );
 
     const fromSuggestions = (entities ?? [])
       .map((entityId) => hass?.entities?.[entityId])
-      .filter((entry) => entry?.platform === 'tankerkoenig')
-      .map((entry) => entry?.device_id);
+      .filter(isValidEntry)
+      .map((entry) => ({ deviceId: entry.device_id as string, platform: entry.platform as StationProvider }));
 
-    const device = [...fromSuggestions, ...fromRegistry].find((deviceId): deviceId is string => Boolean(deviceId));
+    const fromRegistry = Object.entries(hass?.entities ?? {})
+      .filter(([entityId, entry]) => entityId.startsWith('sensor.') && isValidEntry(entry))
+      .map(([, entry]) => ({ deviceId: entry.device_id as string, platform: entry.platform as StationProvider }));
 
-    return { title: 'Tankerkönig', stations: device ? [device] : [] };
+    const picked = [...fromSuggestions, ...fromRegistry][0];
+    const title = picked?.platform === OSSERVAPREZZI_PLATFORM ? 'Osservaprezzi Carburanti' : 'Tankerkönig';
+
+    return { title, stations: picked ? [picked.deviceId] : [] };
   }
 
   /**
    * The card the picker suggests for an entity (Home Assistant 2026.6+), or null.
    *
    * The card shows stations, not entities, so the suggestion is the station the entity belongs
-   * to - and only for an entity of the core `tankerkoenig` integration: a price sensor of any
-   * other integration has nothing this card can render. The config is `getStubConfig`'s for
-   * that entity, so the preview is the card the picker would otherwise create.
+   * to - for entities of the core `tankerkoenig` integration or `osservaprezzi_carburanti`
+   * station devices (excluding the Osservaprezzi Hub).
    * @param hass The Home Assistant object.
    * @param entityId The entity the user is looking at in the picker.
    * @returns A suggestion for the entity's station, or null when the card has none to offer.
    */
   public static getEntitySuggestion(hass: HomeAssistant, entityId: string): { config: Record<string, unknown> } | null {
     const entry = hass?.entities?.[entityId];
-    if (entry?.platform !== 'tankerkoenig' || !entry.device_id) return null;
+    if (
+      !entry?.platform ||
+      !SUPPORTED_PLATFORMS.has(entry.platform) ||
+      !entry.device_id ||
+      !isSupportedStationDevice(hass, entry.device_id)
+    ) {
+      return null;
+    }
     return { config: { type: `custom:${ELEMENT_NAME}`, ...TankerkoenigCard.getStubConfig(hass, [entityId]) } };
   }
 
@@ -252,12 +287,16 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
       });
     }
 
+    const normalizedSortBy = sortBy && sortBy !== 'none' ? normalizeFuelKey(sortBy) : undefined;
+
     // Reading the state straight out of hass.states threw for an entity that has since
     // disappeared from the registry but is still in a stale station cache.
     const sortPrice = (station: Station): number | undefined =>
-      resolveEntity(this.hass, station[sortBy as keyof Station], { numeric: true }).value;
+      resolveEntity(this.hass, normalizedSortBy ? station.fuels[normalizedSortBy]?.entityId : undefined, {
+        numeric: true,
+      }).value;
 
-    if (sortBy && sortBy !== 'none') {
+    if (normalizedSortBy) {
       stationEntries.sort(([, stationA], [, stationB]) => {
         const priceA = sortPrice(stationA);
         const priceB = sortPrice(stationB);
@@ -269,7 +308,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
       });
     }
 
-    if (this._config.show_only_cheapest && sortBy && sortBy !== 'none') {
+    if (this._config.show_only_cheapest && normalizedSortBy) {
       const stationsWithPrice = stationEntries.filter(([, station]) => sortPrice(station) !== undefined);
 
       if (stationsWithPrice.length > 0) {
@@ -305,8 +344,15 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
       const deviceEntityIds = deviceToEntities[deviceId] || [];
       deviceEntityIds.forEach((entityId) => candidateEntities.add(entityId));
 
+      const hasOsservaprezziPlatform = deviceEntityIds.some(
+        (entityId) => hass.entities[entityId]?.platform === OSSERVAPREZZI_PLATFORM,
+      );
+
       if (!stations[deviceId]) {
-        stations[deviceId] = {};
+        stations[deviceId] = {
+          provider: hasOsservaprezziPlatform ? OSSERVAPREZZI_PLATFORM : TANKERKOENIG_PLATFORM,
+          fuels: {},
+        };
       }
 
       if (typeof station !== 'string' && (station as { logo?: string }).logo) {
@@ -322,11 +368,33 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         if (!stateObj) return;
 
         watchedEntities.add(entityId);
-        const fuelType = stateObj.attributes.fuel_type;
+        const fuelInfo = extractFuelInfo(entityId, stateObj);
+        if (fuelInfo) {
+          stations[deviceId].fuels[fuelInfo.fuelKey] = fuelInfo;
+          if (fuelInfo.serviceMode) {
+            stations[deviceId].provider = OSSERVAPREZZI_PLATFORM;
+          }
+          return;
+        }
 
-        if (fuelType === 'e5') stations[deviceId].e5 = entityId;
-        if (fuelType === 'e10') stations[deviceId].e10 = entityId;
-        if (fuelType === 'diesel') stations[deviceId].diesel = entityId;
+        if (isOsservaprezziStatusEntity(entityId, stateObj)) {
+          stations[deviceId].status = entityId;
+          stations[deviceId].provider = OSSERVAPREZZI_PLATFORM;
+          return;
+        }
+
+        if (isOsservaprezziLocationEntity(entityId, stateObj)) {
+          stations[deviceId].location = entityId;
+          stations[deviceId].provider = OSSERVAPREZZI_PLATFORM;
+          return;
+        }
+
+        if (isOsservaprezziNextChangeEntity(entityId, stateObj)) {
+          stations[deviceId].nextChange = entityId;
+          stations[deviceId].provider = OSSERVAPREZZI_PLATFORM;
+          return;
+        }
+
         if (
           (entityId.startsWith('binary_sensor.') && STATUS_DEVICE_CLASSES.has(stateObj.attributes.device_class)) ||
           entityId.endsWith('_status')
@@ -339,8 +407,9 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     this._stationCache = stations;
     this._watchedEntities = watchedEntities;
     this._candidateEntities = candidateEntities;
-    // Refetch only for a different set of status entities, not on every editor keystroke.
+    // Refetch only for a different set of Tankerkönig status entities, not on every editor keystroke.
     const statusKey = Object.values(stations)
+      .filter((station) => station.provider === TANKERKOENIG_PLATFORM)
       .map((station) => station.status ?? '')
       .join('|');
     if (statusKey !== this._openingTimesFor) {
@@ -556,10 +625,10 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     this._priceChanges = { ...this._priceChanges, [entityId]: current > previous ? 'up' : 'down' };
   }
 
-  private _priceEntities(): string[] {
+  private _priceEntities(provider?: StationProvider): string[] {
     return Object.values(this._stationCache || {})
-      .flatMap((s) => [s.e5, s.e10, s.diesel])
-      .filter((id): id is string => !!id);
+      .filter((station) => !provider || station.provider === provider)
+      .flatMap((station) => Object.values(station.fuels).map((fuel) => fuel.entityId));
   }
 
   private _refreshOpeningTimes(): void {
@@ -606,6 +675,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
 
     if (!this._stationCache) this._buildStationCache(this.hass, this._config);
     const statusEntities = Object.values(this._stationCache || {})
+      .filter((station) => station.provider === TANKERKOENIG_PLATFORM)
       .map((station) => station.status)
       .filter((id): id is string => !!id);
     if (statusEntities.length === 0) return;
@@ -646,7 +716,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     if (!this._config || !this._config.show_price_changes) return;
 
     if (!this._stationCache) this._buildStationCache(this.hass, this._config);
-    const priceEntities = this._priceEntities();
+    const priceEntities = this._priceEntities(TANKERKOENIG_PLATFORM);
 
     const endTime = new Date();
     const startTime = new Date(endTime.getTime() - 24 * 60 * 60 * 1000); // 24 hours ago
@@ -704,14 +774,10 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
       return html``;
     }
 
-    const fuelTypesToRender = this._config.fuel_types || ['diesel', 'e10', 'e5'];
-    const fuelTypeMap = {
-      e5: { label: 'E5' },
-      e10: { label: 'E10' },
-      diesel: { label: 'Diesel' },
-    };
-
     const stationEntries = this._visibleStations();
+    const fuelTypesToRender = this._config.fuel_types
+      ? this._config.fuel_types.map(normalizeFuelKey)
+      : computeDefaultFuelTypes(Object.values(this._stationCache || {}));
 
     return html`
       <ha-card .header=${this._config.title}>
@@ -720,7 +786,11 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
             // The station's attributes - name, address, brand - are read off whichever of its
             // entities is still there. Taking the first configured one on faith crashed the
             // render the moment that entity disappeared while the cache was stale.
-            const primary = [station.e5, station.e10, station.diesel, station.status]
+            const primary = [
+              ...Object.values(station.fuels).map((fuel) => fuel.entityId),
+              station.location,
+              station.status,
+            ]
               .map((entityId) => resolveEntity(this.hass, entityId))
               .find((resolved) => resolved.stateObj !== undefined);
 
@@ -741,6 +811,12 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
             const isOpen = station.status && !status.problem ? status.stateObj?.state === 'on' : undefined;
             const stateObj = primary.stateObj;
             const attributes = stateObj.attributes;
+            const locationAttrs = resolveEntity(this.hass, station.location).stateObj?.attributes;
+            const stationBrand =
+              (attributes.brand as string) ||
+              (attributes.station_brand as string) ||
+              (locationAttrs?.station_brand as string) ||
+              '';
             const device = this.hass.devices[stationId];
 
             // The last resort is the entity's own name, composed by Home Assistant's formatter
@@ -756,9 +832,13 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
               attributes.friendly_name;
 
             const statusEntity = status.stateObj ?? null;
+            const nextChangeResolved = resolveEntity(this.hass, station.nextChange);
+            const nextChangeObj = nextChangeResolved.problem ? undefined : nextChangeResolved.stateObj;
             const twentyFourSevenAttr =
               statusEntity?.attributes?.twenty_four_seven || statusEntity?.attributes?.twenty_four_seven_status;
             const wholeDayAttr = statusEntity?.attributes?.whole_day;
+            const todayScheduleStatus = statusEntity?.attributes?.today_schedule_status;
+            const todaySchedule = statusEntity?.attributes?.today_schedule;
             const openingTimesFromAction = station.status ? this._openingTimes[station.status] : undefined;
             const openingHoursAttr =
               (openingTimesFromAction?.length ? openingTimesFromAction : undefined) ||
@@ -775,6 +855,14 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
             } else if (typeof openingHoursAttr === 'string') {
               openingHours = cleanOpeningHoursDisplay(openingHoursAttr);
               rules = parseOpeningHours(openingHoursAttr);
+            } else if (
+              todayScheduleStatus === 'scheduled' &&
+              typeof todaySchedule === 'string' &&
+              todaySchedule.trim()
+            ) {
+              const todayLabel = localize(this.hass, 'component.tankerkoenig-card.card.today');
+              const capitalizedToday = todayLabel.charAt(0).toUpperCase() + todayLabel.slice(1);
+              openingHours = `${capitalizedToday}: ${todaySchedule.trim()}`;
             }
 
             // Home Assistant publishes a station that never closes as a Mo-So 00:00-23:59:59
@@ -782,6 +870,9 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
             const is247 =
               twentyFourSevenAttr === true ||
               wholeDayAttr === true ||
+              todayScheduleStatus === 'always_open' ||
+              todaySchedule === '24/7' ||
+              nextChangeObj?.attributes?.change_type === 'always_open' ||
               (typeof openingHoursAttr === 'string' && /24\/7|24h/i.test(openingHoursAttr)) ||
               isOpenAroundTheClock(rules);
 
@@ -812,39 +903,60 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                 badgeText = localize(this.hass, 'component.tankerkoenig-card.card.twenty_four_seven_badge');
               }
             } else if (isOpen === undefined && showOpeningStatus) {
-              // Nothing told the card whether this station is open. Saying so is the only
-              // honest option; the alternative was a confident "closed".
-              badgeClass = 'badge-unknown';
-              badgeText = localize(this.hass, 'component.tankerkoenig-card.card.status_unknown');
-            } else if (openingHours && showOpeningStatus) {
-              const status = getOpeningStatus(rules, isOpen === true, new Date(), this._holidays);
-              // A time is only ever rendered when the parser actually found one. Without this
-              // guard an open station whose current time falls outside every parsed range was
-              // labelled "Schliesst um " with a blank where the time should be.
-              const time = status.timeMinutes === undefined ? '' : formatTimeOfDay(status.timeMinutes, this.hass);
+              // Osservaprezzi stations without MIMIT opening hours do not expose a binary sensor at all.
+              // Only show "Status unknown" when a status sensor is expected/present or for Tankerkönig.
+              if (station.provider !== OSSERVAPREZZI_PLATFORM || Boolean(station.status)) {
+                // Nothing told the card whether this station is open. Saying so is the only
+                // honest option; the alternative was a confident "closed".
+                badgeClass = 'badge-unknown';
+                badgeText = localize(this.hass, 'component.tankerkoenig-card.card.status_unknown');
+              }
+            } else if (showOpeningStatus) {
+              let openingStatus: OpeningStatusResult | undefined;
+              if (station.provider === OSSERVAPREZZI_PLATFORM && nextChangeObj) {
+                openingStatus = getOpeningStatusFromNextChange(nextChangeObj, isOpen, new Date());
+              } else if (openingHours && rules.length > 0) {
+                openingStatus = getOpeningStatus(rules, isOpen === true, new Date(), this._holidays);
+              }
 
-              if (status.status === 'closing_soon') {
-                badgeClass = 'badge-closing-soon';
-                badgeText = localize(this.hass, 'component.tankerkoenig-card.card.closes_soon');
-              } else if (status.status === 'open') {
-                badgeClass = 'badge-open';
-                badgeText = time
-                  ? localize(this.hass, 'component.tankerkoenig-card.card.closes_at', { time })
-                  : localize(this.hass, 'component.tankerkoenig-card.card.open');
-              } else if (status.status === 'opening_soon' && time) {
-                badgeClass = 'badge-closed';
-                if (status.dayLabel === 'today') {
-                  badgeText = localize(this.hass, 'component.tankerkoenig-card.card.opens_at', { time });
-                } else if (status.dayLabel === 'tomorrow') {
-                  badgeText = localize(this.hass, 'component.tankerkoenig-card.card.opens_tomorrow_at', { time });
-                } else if (status.dayLabel) {
-                  const dayName = localize(this.hass, `component.tankerkoenig-card.card.day_${status.dayLabel}`);
-                  badgeText = localize(this.hass, 'component.tankerkoenig-card.card.opens_day_at', {
-                    day: dayName,
-                    time,
-                  });
+              if (openingStatus) {
+                // A time is only ever rendered when the parser actually found one. Without this
+                // guard an open station whose current time falls outside every parsed range was
+                // labelled "Schliesst um " with a blank where the time should be.
+                const time =
+                  openingStatus.timeMinutes === undefined ? '' : formatTimeOfDay(openingStatus.timeMinutes, this.hass);
+
+                if (openingStatus.status === 'closing_soon') {
+                  badgeClass = 'badge-closing-soon';
+                  badgeText = localize(this.hass, 'component.tankerkoenig-card.card.closes_soon');
+                } else if (openingStatus.status === 'open') {
+                  badgeClass = 'badge-open';
+                  badgeText = time
+                    ? localize(this.hass, 'component.tankerkoenig-card.card.closes_at', { time })
+                    : localize(this.hass, 'component.tankerkoenig-card.card.open');
+                } else if (openingStatus.status === 'opening_soon' && time) {
+                  badgeClass = 'badge-closed';
+                  if (openingStatus.dayLabel === 'today') {
+                    badgeText = localize(this.hass, 'component.tankerkoenig-card.card.opens_at', { time });
+                  } else if (openingStatus.dayLabel === 'tomorrow') {
+                    badgeText = localize(this.hass, 'component.tankerkoenig-card.card.opens_tomorrow_at', { time });
+                  } else if (openingStatus.dayLabel) {
+                    const dayName = localize(
+                      this.hass,
+                      `component.tankerkoenig-card.card.day_${openingStatus.dayLabel}`,
+                    );
+                    badgeText = localize(this.hass, 'component.tankerkoenig-card.card.opens_day_at', {
+                      day: dayName,
+                      time,
+                    });
+                  } else {
+                    badgeText = localize(this.hass, 'component.tankerkoenig-card.card.closed');
+                  }
                 } else {
-                  badgeText = localize(this.hass, 'component.tankerkoenig-card.card.closed');
+                  badgeClass = isOpen ? 'badge-open' : 'badge-closed';
+                  badgeText = isOpen
+                    ? localize(this.hass, 'component.tankerkoenig-card.card.open')
+                    : localize(this.hass, 'component.tankerkoenig-card.card.closed');
                 }
               } else {
                 badgeClass = isOpen ? 'badge-open' : 'badge-closed';
@@ -852,11 +964,6 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                   ? localize(this.hass, 'component.tankerkoenig-card.card.open')
                   : localize(this.hass, 'component.tankerkoenig-card.card.closed');
               }
-            } else if (showOpeningStatus) {
-              badgeClass = isOpen ? 'badge-open' : 'badge-closed';
-              badgeText = isOpen
-                ? localize(this.hass, 'component.tankerkoenig-card.card.open')
-                : localize(this.hass, 'component.tankerkoenig-card.card.closed');
             }
 
             if (badgeText) {
@@ -886,56 +993,100 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
             const showPostcode = this._config.show_postcode !== false;
             const showCity = this._config.show_city !== false;
 
-            const addressParts: string[] = [];
-            if (showStreet) {
-              const street = capitalize((attributes.street as string) || '');
-              const houseNumber = attributes.house_number as string;
-              const streetPart = [street, houseNumber && houseNumber.toLowerCase() !== 'none' ? houseNumber.trim() : '']
-                .filter(Boolean)
-                .join(' ');
-              if (streetPart) addressParts.push(streetPart);
-            }
+            const hasTankerkoenigAddress =
+              attributes.street !== undefined ||
+              attributes.house_number !== undefined ||
+              attributes.postcode !== undefined ||
+              attributes.city !== undefined;
 
-            const cityPart: string[] = [];
-            // An unavailable station carries no attributes at all, and String(undefined)
-            // padded to five characters printed the literal word "undefined" as a postcode.
-            const postcode = attributes.postcode;
-            if (showPostcode && postcode !== undefined && postcode !== null && String(postcode) !== '') {
-              cityPart.push(String(postcode).padStart(5, '0'));
+            const addressParts: string[] = [];
+            if (hasTankerkoenigAddress) {
+              if (showStreet) {
+                const street = capitalize((attributes.street as string) || '');
+                const houseNumber = attributes.house_number as string;
+                const streetPart = [
+                  street,
+                  houseNumber && houseNumber.toLowerCase() !== 'none' ? houseNumber.trim() : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ');
+                if (streetPart) addressParts.push(streetPart);
+              }
+
+              const cityPart: string[] = [];
+              // An unavailable station carries no attributes at all, and String(undefined)
+              // padded to five characters printed the literal word "undefined" as a postcode.
+              const postcode = attributes.postcode;
+              if (showPostcode && postcode !== undefined && postcode !== null && String(postcode) !== '') {
+                cityPart.push(String(postcode).padStart(5, '0'));
+              }
+              if (showCity) cityPart.push(capitalize((attributes.city as string) || ''));
+              const cityPartStr = cityPart.filter(Boolean).join(' ');
+              if (cityPartStr) addressParts.push(cityPartStr);
+            } else {
+              const rawAddress =
+                (attributes.station_address as string | undefined) ||
+                (locationAttrs?.station_address as string | undefined);
+              const parsed = parseOsservaprezziAddress(
+                rawAddress,
+                locationAttrs?.municipality as string | undefined,
+                locationAttrs?.province as string | undefined,
+              );
+              if (showStreet && parsed.street) {
+                addressParts.push(parsed.street);
+              }
+              const cityPart: string[] = [];
+              if (showPostcode && parsed.postcode) {
+                cityPart.push(parsed.postcode);
+              }
+              if (showCity && parsed.city) {
+                cityPart.push(parsed.city);
+              }
+              const cityPartStr = cityPart.filter(Boolean).join(' ');
+              if (cityPartStr) addressParts.push(cityPartStr);
             }
-            if (showCity) cityPart.push(capitalize((attributes.city as string) || ''));
-            const cityPartStr = cityPart.filter(Boolean).join(' ');
-            if (cityPartStr) addressParts.push(cityPartStr);
 
             const address = addressParts.join(', ');
+            const latitude = attributes.latitude ?? locationAttrs?.latitude;
+            const longitude = attributes.longitude ?? locationAttrs?.longitude;
 
             let addressHtml: string | TemplateResult = address;
             if (this._config.clickable_addresses && address) {
               const fullAddressQuery = [stationName, address].filter(Boolean).join(', ');
-              const fallbackQuery =
-                attributes.latitude && attributes.longitude
-                  ? `${attributes.latitude},${attributes.longitude}`
-                  : fullAddressQuery;
+              const fallbackQuery = latitude && longitude ? `${latitude},${longitude}` : fullAddressQuery;
 
               let mapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(fallbackQuery)}`;
               const provider = this._config.map_provider || 'google';
 
               if (provider === 'apple') {
                 mapsUrl = `https://maps.apple.com/?q=${encodeURIComponent(fullAddressQuery)}${
-                  attributes.latitude && attributes.longitude
-                    ? `&ll=${attributes.latitude},${attributes.longitude}`
-                    : ''
+                  latitude && longitude ? `&ll=${latitude},${longitude}` : ''
                 }`;
               } else if (provider === 'waze') {
                 mapsUrl =
-                  attributes.latitude && attributes.longitude
-                    ? `https://waze.com/ul?ll=${attributes.latitude},${attributes.longitude}&navigate=yes`
+                  latitude && longitude
+                    ? `https://waze.com/ul?ll=${latitude},${longitude}&navigate=yes`
                     : `https://waze.com/ul?q=${encodeURIComponent(fullAddressQuery)}`;
               }
 
               addressHtml = html`<a href="${mapsUrl}" target="_blank" rel="noopener noreferrer" class="address-link"
                 >${address}</a
               >`;
+            }
+
+            let lastUpdatedTimestamp = stateObj.last_updated;
+            if (station.provider === OSSERVAPREZZI_PLATFORM) {
+              let newestMs = -Infinity;
+              for (const fuel of Object.values(station.fuels)) {
+                const fuelLastUpdate = this.hass.states[fuel.entityId]?.attributes?.last_update;
+                if (typeof fuelLastUpdate === 'string') {
+                  const parsedMs = Date.parse(fuelLastUpdate);
+                  if (!Number.isNaN(parsedMs) && parsedMs > newestMs) {
+                    newestMs = parsedMs;
+                    lastUpdatedTimestamp = fuelLastUpdate;
+                  }
+                }
+              }
             }
 
             return html`
@@ -953,8 +1104,8 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                 <div class="logo-container">
                   ${html`<img
                     class="logo"
-                    src=${resolveLogoUrl(station.logo || getLogoUrl(attributes.brand as string))}
-                    alt=${attributes.brand}
+                    src=${resolveLogoUrl(station.logo || getLogoUrl(stationBrand))}
+                    alt=${stationBrand || stationName || ''}
                     @error=${handleLogoError}
                   />`}
                 </div>
@@ -980,7 +1131,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                           ${badgeHtml ? html`<div class="badge-container">${badgeHtml}</div>` : ''}
                           ${
                             this._config.show_last_updated
-                              ? html`<span class="last-updated">${formatDate(stateObj.last_updated, this.hass)}</span>`
+                              ? html`<span class="last-updated">${formatDate(lastUpdatedTimestamp, this.hass)}</span>`
                               : ''
                           }
                         </div>`
@@ -999,8 +1150,9 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                   )}
                 >
                   ${fuelTypesToRender.map((fuel) => {
-                    const entityId = station[fuel as keyof Station];
-                    if (!entityId) return '';
+                    const fuelInfo = station.fuels[fuel];
+                    if (!fuelInfo) return '';
+                    const entityId = fuelInfo.entityId;
 
                     // A configured price entity that cannot be read is worth saying out loud:
                     // rendering '-.--' for a sensor that no longer exists looks like a station
@@ -1037,12 +1189,26 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                       'font-size': `${0.85 * scale}em`,
                     };
 
+                    const nativeDirection = stateObj.attributes.price_direction;
                     const priceChangeIndicator =
-                      this._config.show_price_changes && !isUnavailable ? this._priceChanges[entityId] || '' : '';
+                      this._config.show_price_changes && !isUnavailable
+                        ? nativeDirection === 'up' || nativeDirection === 'down'
+                          ? nativeDirection
+                          : this._priceChanges[entityId] || ''
+                        : '';
+                    const isStale = !isUnavailable && stateObj.attributes.price_is_stale === true;
+                    const fuelClass = fuel === 'e5' || fuel === 'e10' || fuel === 'diesel' ? fuel : `fuel-${fuel}`;
 
                     return html`<div
-                      class="price-container ${fuel}"
+                      class=${classMap({
+                        'price-container': true,
+                        [fuelClass]: true,
+                        'price-stale': isStale,
+                      })}
                       style=${styleMap(containerStyle)}
+                      title=${ifDefined(
+                        isStale ? localize(this.hass, 'component.tankerkoenig-card.card.price_stale') : undefined,
+                      )}
                       @click=${() => this._handleMoreInfo(entityId)}
                       @keydown=${(e: KeyboardEvent) => {
                         if (e.key === 'Enter' || e.key === ' ') {
@@ -1055,8 +1221,9 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                     >
                       <div class="fuel-header">
                         <span class="fuel-type" style=${styleMap(fuelTypeStyle)}
-                          >${fuelTypeMap[fuel as keyof typeof fuelTypeMap].label}</span
+                          >${formatFuelLabel(fuel, fuelInfo, this.hass, 'card')}</span
                         >
+                        ${isStale ? html`<span class="price-stale-indicator" aria-hidden="true"></span>` : ''}
                         <span
                           class="price-change-indicator ${classMap({
                             'price-up': priceChangeIndicator === 'up',
@@ -1133,7 +1300,7 @@ if (typeof window !== 'undefined') {
     window.customCards.push({
       type: ELEMENT_NAME,
       name: 'Tankerkönig Card',
-      description: 'A Lovelace card to display German fuel prices from Tankerkönig.',
+      description: 'A Lovelace card to display fuel prices from Tankerkönig and Osservaprezzi Carburanti sensors.',
       documentationURL: 'https://github.com/timmaurice/lovelace-tankerkoenig-card',
       preview: true,
       getEntitySuggestion: (hass: HomeAssistant, entityId: string) =>

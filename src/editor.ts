@@ -4,6 +4,19 @@ import { RgbaStringBase } from 'vanilla-colorful/lib/entrypoints/rgba-string';
 import { HomeAssistant, HassEntity, LovelaceCardEditor, StationConfig, TankerkoenigCardConfig } from './types';
 import { localize } from './localize';
 import { fireEvent, getLogoUrl, handleLogoError, migrateShowAddress, resolveLogoUrl } from './utils';
+import {
+  TANKERKOENIG_PLATFORM,
+  OSSERVAPREZZI_PLATFORM,
+  TANKERKOENIG_DEFAULT_FUELS,
+  StationProvider,
+  FuelEntityInfo,
+  normalizeFuelKey,
+  extractFuelInfo,
+  isOsservaprezziLocationEntity,
+  getSupportedStationDeviceIds,
+  computeDefaultFuelTypes,
+  formatFuelLabel,
+} from './providers';
 import editorStyles from './styles/editor.styles.scss';
 
 // Conditionally define the rgba-string-color-picker to avoid registration conflicts when another card also uses it.
@@ -38,7 +51,6 @@ const CONFIG_DEFAULTS: Record<string, unknown> = {
   show_only_cheapest_count: 1,
   show_prices_side_by_side: false,
   sort_by: 'none',
-  fuel_types: ['diesel', 'e10', 'e5'],
   font_scale: 100,
 };
 interface DialogParams {
@@ -51,14 +63,21 @@ interface DialogParams {
  * Strips every key whose value is the card's own default, so the saved configuration says
  * only what the user actually chose.
  * @param config The configuration about to be saved.
+ * @param defaultFuelTypes The effective default fuel list for the configured stations.
  * @returns The same configuration without its redundant keys.
  */
-function pruneDefaults(config: TankerkoenigCardConfig): TankerkoenigCardConfig {
+function pruneDefaults(
+  config: TankerkoenigCardConfig,
+  defaultFuelTypes: readonly string[] = TANKERKOENIG_DEFAULT_FUELS,
+): TankerkoenigCardConfig {
   const pruned = { ...config };
   for (const [key, value] of Object.entries(CONFIG_DEFAULTS)) {
     if (JSON.stringify(pruned[key]) === JSON.stringify(value)) {
       delete pruned[key];
     }
+  }
+  if (Array.isArray(pruned.fuel_types) && JSON.stringify(pruned.fuel_types) === JSON.stringify(defaultFuelTypes)) {
+    delete pruned.fuel_types;
   }
   // A cleared text field - a colour, a title - hands back an empty string, which is not a
   // value the card has any use for.
@@ -129,9 +148,78 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
     return !oldHass;
   }
 
+  /**
+   * Collects station provider & available fuel metadata for the stations currently configured.
+   */
+  private _getConfiguredFuelContext(stationsOverride?: StationConfig[]): {
+    defaultFuelTypes: string[];
+    fuelOptions: { value: string; label: string }[];
+  } {
+    const stations = stationsOverride ?? this._config?.stations ?? [];
+    const deviceIds = stations.map((s) => (typeof s === 'string' ? s : s.device)).filter(Boolean);
+
+    const stationSummaries: Array<{ provider: StationProvider; fuels: Record<string, FuelEntityInfo> }> = [];
+    const discoveredFuels = new Map<string, FuelEntityInfo>();
+
+    for (const deviceId of deviceIds) {
+      const entityEntries = Object.entries(this.hass?.entities ?? {}).filter(
+        ([, entry]) => entry.device_id === deviceId,
+      );
+      let provider: StationProvider = entityEntries.some(([, entry]) => entry.platform === OSSERVAPREZZI_PLATFORM)
+        ? OSSERVAPREZZI_PLATFORM
+        : TANKERKOENIG_PLATFORM;
+      const fuels: Record<string, FuelEntityInfo> = {};
+
+      for (const [entityId] of entityEntries) {
+        const stateObj = this.hass?.states?.[entityId];
+        if (!stateObj) continue;
+        const fuelInfo = extractFuelInfo(entityId, stateObj);
+        if (fuelInfo) {
+          fuels[fuelInfo.fuelKey] = fuelInfo;
+          discoveredFuels.set(fuelInfo.fuelKey, fuelInfo);
+          if (fuelInfo.serviceMode) provider = OSSERVAPREZZI_PLATFORM;
+        }
+      }
+
+      stationSummaries.push({ provider, fuels });
+    }
+
+    const defaultFuelTypes = computeDefaultFuelTypes(stationSummaries);
+    const hasOsservaprezzi = stationSummaries.some((s) => s.provider === OSSERVAPREZZI_PLATFORM);
+    const orderedKeys: string[] = [];
+    const seen = new Set<string>();
+    const addKey = (rawKey: string): void => {
+      const normalized = normalizeFuelKey(rawKey);
+      if (normalized && !seen.has(normalized)) {
+        seen.add(normalized);
+        orderedKeys.push(normalized);
+      }
+    };
+
+    if (!hasOsservaprezzi) {
+      TANKERKOENIG_DEFAULT_FUELS.forEach(addKey);
+    } else {
+      defaultFuelTypes.forEach(addKey);
+      Array.from(discoveredFuels.keys()).sort().forEach(addKey);
+    }
+
+    (this._config?.fuel_types ?? []).forEach(addKey);
+    if (this._config?.sort_by && this._config.sort_by !== 'none') {
+      addKey(this._config.sort_by);
+    }
+
+    const fuelOptions = orderedKeys.map((key) => ({
+      value: key,
+      label: formatFuelLabel(key, discoveredFuels.get(key), this.hass, 'editor'),
+    }));
+
+    return { defaultFuelTypes, fuelOptions };
+  }
+
   /** The one way out of the editor, so nothing can bypass the default pruning. */
   private _fireConfigChanged(config: TankerkoenigCardConfig): void {
-    fireEvent(this, 'config-changed', { config: pruneDefaults(config) });
+    const { defaultFuelTypes } = this._getConfiguredFuelContext(config.stations);
+    fireEvent(this, 'config-changed', { config: pruneDefaults(config, defaultFuelTypes) });
   }
 
   private _valueChanged(ev: { detail: { value: Partial<TankerkoenigCardConfig> } }): void {
@@ -154,7 +242,9 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
       });
     }
 
-    const newConfig = pruneDefaults({ ...this._config, ...updatedConfig });
+    const mergedConfig = { ...this._config, ...updatedConfig };
+    const { defaultFuelTypes } = this._getConfiguredFuelContext(mergedConfig.stations);
+    const newConfig = pruneDefaults(mergedConfig, defaultFuelTypes);
 
     // Prevent infinite loops by checking if anything actually changed
     if (JSON.stringify(this._config) === JSON.stringify(newConfig)) {
@@ -205,16 +295,11 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
   private _getStationsSchema() {
     if (!this.hass) return [];
 
-    const tkEntityIDs = Object.keys(this.hass.entities).filter(
-      (eid) => this.hass.entities[eid].platform === 'tankerkoenig',
-    );
-    const tkDeviceIds = new Set(tkEntityIDs.map((eid) => this.hass.entities[eid].device_id).filter(Boolean));
-
-    const tkDevices = Array.from(tkDeviceIds)
-      .map((id) => this.hass.devices[id as string])
+    const stationDevices = getSupportedStationDeviceIds(this.hass)
+      .map((id) => this.hass.devices[id])
       .filter(Boolean);
 
-    const options = tkDevices.map((d) => ({
+    const options = stationDevices.map((d) => ({
       value: d.id,
       label: d.name_by_user || d.name || d.id,
     }));
@@ -248,6 +333,13 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
       return html``;
     }
 
+    const { defaultFuelTypes, fuelOptions } = this._getConfiguredFuelContext();
+    const displayData = {
+      ...CONFIG_DEFAULTS,
+      fuel_types: defaultFuelTypes,
+      ...this._config,
+    };
+
     let schema = [
       {
         name: 'show_last_updated',
@@ -275,14 +367,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
           select: {
             multiple: true,
             mode: 'list',
-            options: [
-              {
-                value: 'diesel',
-                label: localize(this.hass, 'component.tankerkoenig-card.editor.fuel_type_options.diesel'),
-              },
-              { value: 'e10', label: localize(this.hass, 'component.tankerkoenig-card.editor.fuel_type_options.e10') },
-              { value: 'e5', label: localize(this.hass, 'component.tankerkoenig-card.editor.fuel_type_options.e5') },
-            ],
+            options: fuelOptions,
           },
         },
       },
@@ -293,12 +378,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
             mode: 'dropdown',
             options: [
               { value: 'none', label: localize(this.hass, 'component.tankerkoenig-card.editor.sort_by_options.none') },
-              {
-                value: 'diesel',
-                label: localize(this.hass, 'component.tankerkoenig-card.editor.fuel_type_options.diesel'),
-              },
-              { value: 'e10', label: localize(this.hass, 'component.tankerkoenig-card.editor.fuel_type_options.e10') },
-              { value: 'e5', label: localize(this.hass, 'component.tankerkoenig-card.editor.fuel_type_options.e5') },
+              ...fuelOptions,
             ],
           },
         },
@@ -373,7 +453,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
             <ha-form
               .schema=${schema}
               .hass=${this.hass}
-              .data=${{ ...CONFIG_DEFAULTS, ...this._config }}
+              .data=${displayData}
               .computeLabel=${(s: { name: string }) =>
                 localize(this.hass, `component.tankerkoenig-card.editor.${s.name}`)}
               @value-changed=${this._valueChanged}
@@ -658,14 +738,14 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
 
   private _getBrandFromDevice(deviceId: string): string | undefined {
     // Find an entity for this device that is likely to have the brand attribute.
-    // Fuel price sensors are the most reliable source.
+    // Fuel price sensors and Osservaprezzi location sensors are the most reliable sources.
     const entityForDevice = Object.values(this.hass.states).find(
       (e: HassEntity) =>
         this.hass.entities[e.entity_id]?.device_id === deviceId &&
-        ['e5', 'e10', 'diesel'].includes(e.attributes.fuel_type as string),
+        (extractFuelInfo(e.entity_id, e) !== null || isOsservaprezziLocationEntity(e.entity_id, e)),
     );
 
-    const brand = entityForDevice?.attributes.brand;
+    const brand = entityForDevice?.attributes.brand ?? entityForDevice?.attributes.station_brand;
     return typeof brand === 'string' && brand.toLowerCase() !== 'none' ? brand : undefined;
   }
 

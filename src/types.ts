@@ -12,6 +12,9 @@ export interface HassDevice {
   name: string;
   integration?: string;
   name_by_user?: string;
+  identifiers?: [string, string][];
+  manufacturer?: string;
+  model?: string;
 }
 
 // The serialised values, not the frontend's enum member names: TimeFormat.am_pm is stored as
@@ -95,6 +98,8 @@ export interface LovelaceCardEditor extends HTMLElement {
 
 export type StationConfig = string | { device: string; logo?: string; name?: string };
 
+export type FuelType = 'e5' | 'e10' | 'diesel' | (string & {});
+
 export interface TankerkoenigCardConfig extends LovelaceCardConfig {
   title?: string;
   stations: StationConfig[];
@@ -110,8 +115,8 @@ export interface TankerkoenigCardConfig extends LovelaceCardConfig {
   map_provider?: 'google' | 'apple' | 'waze';
   show_last_updated?: boolean;
   show_price_changes?: boolean;
-  fuel_types?: ('e5' | 'e10' | 'diesel')[];
-  sort_by?: 'e5' | 'e10' | 'diesel' | 'none';
+  fuel_types?: FuelType[];
+  sort_by?: FuelType | 'none';
   hide_unavailable_stations?: boolean;
   show_only_cheapest?: boolean;
   show_only_cheapest_count?: number;

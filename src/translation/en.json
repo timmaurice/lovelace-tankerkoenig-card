@@ -87,6 +87,9 @@
     "entity_not_found": "Entity not found: {entity}",
     "entity_unavailable": "Entity unavailable: {entity}",
     "entity_not_numeric": "Entity does not report a number: {entity}",
-    "status_unknown": "Status unknown"
+    "status_unknown": "Status unknown",
+    "service_mode_self": "Self",
+    "service_mode_served": "Served",
+    "price_stale": "Stale price"
   }
 }

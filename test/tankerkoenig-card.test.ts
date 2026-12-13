@@ -2338,7 +2338,7 @@ describe('Duplicate resource registration', () => {
 });
 
 describe('Translations', () => {
-  const languages = ['de', 'en', 'uk'] as const;
+  const languages = ['de', 'en', 'it', 'uk'] as const;
 
   const flatten = (value: unknown, prefix = ''): string[] =>
     typeof value === 'object' && value !== null
@@ -2351,17 +2351,498 @@ describe('Translations', () => {
     const files = await Promise.all(languages.map((language) => import(`../src/translation/${language}.json`)));
     const keys = files.map((file) => flatten(file.default).sort());
 
-    expect(keys[0]).toEqual(keys[1]);
-    expect(keys[1]).toEqual(keys[2]);
+    for (let i = 1; i < keys.length; i++) {
+      expect(keys[0]).toEqual(keys[i]);
+    }
   });
 
   it('should label hide_unavailable_stations by what the card actually does', async () => {
     // The key is named for availability but the card hides stations that are closed, which is
     // what the README documents. The label used to say "Hide Unavailable Stations".
-    const [de, en, uk] = await Promise.all(languages.map((language) => import(`../src/translation/${language}.json`)));
+    const [de, en, itLocale, uk] = await Promise.all(
+      languages.map((language) => import(`../src/translation/${language}.json`)),
+    );
 
     expect(en.default.editor.hide_unavailable_stations).toMatch(/closed/i);
     expect(de.default.editor.hide_unavailable_stations).toMatch(/geschlossen/i);
+    expect(itLocale.default.editor.hide_unavailable_stations).toMatch(/chiuse/i);
     expect(uk.default.editor.hide_unavailable_stations).toMatch(/зачинен/i);
+  });
+});
+
+interface MockOsservaprezziOptions {
+  id: string;
+  name: string;
+  brand: string;
+  address?: string;
+  municipality?: string;
+  province?: string;
+  latitude?: number;
+  longitude?: number;
+  fuels: Array<{
+    key: string;
+    name: string;
+    mode: 'self' | 'served';
+    price: string;
+    unit?: string;
+    direction?: 'up' | 'down' | 'unchanged' | 'new';
+    stale?: boolean;
+    lastUpdate?: string;
+  }>;
+  status?: {
+    state: 'on' | 'off' | 'unavailable';
+    scheduleStatus: 'always_open' | 'scheduled' | 'closed' | 'unavailable';
+    todaySchedule?: string | null;
+  };
+  nextChange?: {
+    state: string;
+    changeType: 'opens_at' | 'closes_at' | 'always_open' | 'no_schedule' | 'no_opening';
+  };
+}
+
+const createMockOsservaprezziStation = (opts: MockOsservaprezziOptions) => {
+  const device_id = `device-op-${opts.id}`;
+  const states: HomeAssistant['states'] = {};
+  const entities: HomeAssistant['entities'] = {};
+  const devices: HomeAssistant['devices'] = {};
+
+  devices[device_id] = {
+    id: device_id,
+    name: opts.name,
+    identifiers: [['osservaprezzi_carburanti', opts.id]],
+  };
+
+  for (const fuel of opts.fuels) {
+    const entity_id = `sensor.${opts.id}_${fuel.key}`;
+    entities[entity_id] = { entity_id, device_id, platform: 'osservaprezzi_carburanti' };
+    states[entity_id] = {
+      entity_id,
+      state: fuel.price,
+      attributes: {
+        friendly_name: `${opts.name} ${fuel.name} ${fuel.mode}`,
+        fuel_type_name: fuel.name,
+        service_mode: fuel.mode,
+        station_name: opts.name,
+        station_brand: opts.brand,
+        station_address: opts.address ?? 'VIA ROMA 1 - 00100 ROMA (RM)',
+        unit_of_measurement: fuel.unit ?? '€/L',
+        price_direction: fuel.direction ?? 'unchanged',
+        price_is_stale: fuel.stale ?? false,
+        last_update: fuel.lastUpdate ?? '2026-06-08T08:30:00+02:00',
+      },
+      last_changed: '2026-06-08T08:30:00Z',
+      last_updated: '2026-06-08T08:30:00Z',
+    };
+  }
+
+  const locationId = `sensor.${opts.id}_location`;
+  entities[locationId] = { entity_id: locationId, device_id, platform: 'osservaprezzi_carburanti' };
+  states[locationId] = {
+    entity_id: locationId,
+    state: opts.address ?? 'VIA ROMA 1 - 00100 ROMA (RM)',
+    attributes: {
+      friendly_name: `${opts.name} Posizione`,
+      station_name: opts.name,
+      station_brand: opts.brand,
+      station_address: opts.address ?? 'VIA ROMA 1 - 00100 ROMA (RM)',
+      latitude: opts.latitude ?? 41.9028,
+      longitude: opts.longitude ?? 12.4964,
+      municipality: opts.municipality ?? 'ROMA',
+      province: opts.province ?? 'RM',
+    },
+    last_changed: '2026-06-08T08:30:00Z',
+    last_updated: '2026-06-08T08:30:00Z',
+  };
+
+  if (opts.status) {
+    const statusId = `binary_sensor.${opts.id}_aperta`;
+    entities[statusId] = { entity_id: statusId, device_id, platform: 'osservaprezzi_carburanti' };
+    states[statusId] = {
+      entity_id: statusId,
+      state: opts.status.state,
+      attributes: {
+        friendly_name: `${opts.name} Aperta`,
+        today_schedule_status: opts.status.scheduleStatus,
+        today_schedule: opts.status.todaySchedule ?? null,
+      },
+      last_changed: '2026-06-08T08:30:00Z',
+      last_updated: '2026-06-08T08:30:00Z',
+    };
+  }
+
+  if (opts.nextChange) {
+    const nextChangeId = `sensor.${opts.id}_prossimo_cambio_orario`;
+    entities[nextChangeId] = { entity_id: nextChangeId, device_id, platform: 'osservaprezzi_carburanti' };
+    states[nextChangeId] = {
+      entity_id: nextChangeId,
+      state: opts.nextChange.state,
+      attributes: {
+        friendly_name: `${opts.name} Prossimo Cambio Orario`,
+        device_class: 'timestamp',
+        change_type: opts.nextChange.changeType,
+      },
+      last_changed: '2026-06-08T08:30:00Z',
+      last_updated: '2026-06-08T08:30:00Z',
+    };
+  }
+
+  return { entities, states, devices, device_id };
+};
+
+describe('Osservaprezzi Carburanti compatibility', () => {
+  let element: TankerkoenigCard;
+  let hass: HomeAssistant;
+
+  beforeEach(() => {
+    clearOpeningTimesCache();
+    hass = {
+      localize: (key: string) => key,
+      language: 'it',
+      locale: {
+        language: 'it',
+        number_format: 'decimal_comma',
+        time_format: '24',
+      },
+      states: {},
+      entities: {},
+      devices: {},
+      callWS: vi.fn(),
+    } as HomeAssistant;
+
+    element = document.createElement('tankerkoenig-card') as TankerkoenigCard;
+    document.body.appendChild(element);
+    utils.resetFailedLogoUrls();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    document.body.removeChild(element);
+  });
+
+  it('renders Osservaprezzi defaults (Self + served-only GPL/Metano) with €/L and €/kg units', async () => {
+    const eni = createMockOsservaprezziStation({
+      id: 'eni_roma',
+      name: 'Eni Station Roma',
+      brand: 'Eni',
+      fuels: [
+        { key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.799' },
+        { key: 'benzina_served', name: 'Benzina', mode: 'served', price: '1.999' },
+        { key: 'gasolio_self', name: 'Gasolio', mode: 'self', price: '1.699' },
+        { key: 'gpl_servito', name: 'GPL', mode: 'served', price: '0.729' },
+        { key: 'metano_servito', name: 'Metano', mode: 'served', price: '1.259', unit: '€/kg' },
+      ],
+    });
+
+    hass.entities = eni.entities;
+    hass.states = eni.states;
+    hass.devices = eni.devices;
+    element.hass = hass;
+    element.setConfig({ type: 'custom:tankerkoenig-card', stations: [eni.device_id] });
+    await element.updateComplete;
+
+    const labels = Array.from(element.shadowRoot?.querySelectorAll('.fuel-type') ?? []).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(labels).toEqual(['Benzina Self', 'Gasolio Self', 'GPL Servito', 'Metano Servito']);
+
+    const prices = Array.from(element.shadowRoot?.querySelectorAll('.price') ?? []).map((el) => el.textContent?.trim());
+    expect(prices).toEqual(['1,799€/L', '1,699€/L', '0,729€/L', '1,259€/kg']);
+  });
+
+  it('supports explicit fuel_types including _servito normalization, sorting, and cheapest filter', async () => {
+    const eni = createMockOsservaprezziStation({
+      id: 'eni',
+      name: 'Eni',
+      brand: 'Eni',
+      fuels: [
+        { key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.849' },
+        { key: 'benzina_servito', name: 'Benzina', mode: 'served', price: '2.049' },
+      ],
+    });
+    const q8 = createMockOsservaprezziStation({
+      id: 'q8',
+      name: 'Q8 Easy',
+      brand: 'Q8',
+      fuels: [
+        { key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.759' },
+        { key: 'benzina_servito', name: 'Benzina', mode: 'served', price: '1.959' },
+      ],
+    });
+
+    hass.entities = { ...eni.entities, ...q8.entities };
+    hass.states = { ...eni.states, ...q8.states };
+    hass.devices = { ...eni.devices, ...q8.devices };
+    element.hass = hass;
+    element.setConfig({
+      type: 'custom:tankerkoenig-card',
+      stations: [eni.device_id, q8.device_id],
+      fuel_types: ['benzina_self', 'benzina_servito'],
+      sort_by: 'benzina_self',
+      show_only_cheapest: true,
+      show_only_cheapest_count: 1,
+    });
+    await element.updateComplete;
+
+    const names = Array.from(element.shadowRoot?.querySelectorAll('.station-name') ?? []).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(names).toEqual(['Q8 Easy']);
+    const labels = Array.from(element.shadowRoot?.querySelectorAll('.fuel-type') ?? []).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(labels).toEqual(['Benzina Self', 'Benzina Servito']);
+  });
+
+  it('renders native price_direction, price_is_stale indicator, and MIMIT last_update', async () => {
+    const ip = createMockOsservaprezziStation({
+      id: 'ip',
+      name: 'IP Matic',
+      brand: 'IP',
+      fuels: [
+        {
+          key: 'benzina_self',
+          name: 'Benzina',
+          mode: 'self',
+          price: '1.789',
+          direction: 'down',
+          stale: false,
+          lastUpdate: '2026-06-08T10:15:00',
+        },
+        {
+          key: 'gasolio_self',
+          name: 'Gasolio',
+          mode: 'self',
+          price: '1.689',
+          direction: 'up',
+          stale: true,
+          lastUpdate: '2026-05-01T09:00:00',
+        },
+      ],
+    });
+
+    hass.entities = ip.entities;
+    hass.states = ip.states;
+    hass.devices = ip.devices;
+    element.hass = hass;
+    element.setConfig({
+      type: 'custom:tankerkoenig-card',
+      stations: [ip.device_id],
+      show_price_changes: true,
+      show_last_updated: true,
+    });
+    await element.updateComplete;
+
+    expect(
+      element.shadowRoot?.querySelector('.fuel-benzina_self .price-change-indicator')?.classList.contains('price-down'),
+    ).toBe(true);
+    expect(
+      element.shadowRoot?.querySelector('.fuel-gasolio_self .price-change-indicator')?.classList.contains('price-up'),
+    ).toBe(true);
+
+    const gasolioTile = element.shadowRoot?.querySelector('.fuel-gasolio_self');
+    expect(gasolioTile?.classList.contains('price-stale')).toBe(true);
+    expect(gasolioTile?.getAttribute('title')).toBe('Prezzo obsoleto');
+    expect(gasolioTile?.querySelector('.price-stale-indicator')).not.toBeNull();
+    expect(element.shadowRoot?.querySelector('.fuel-benzina_self')?.querySelector('.price-stale-indicator')).toBeNull();
+
+    // No recorder history WS call for Osservaprezzi-only stations
+    expect(hass.callWS).not.toHaveBeenCalled();
+
+    const lastUpdated = element.shadowRoot?.querySelector('.last-updated')?.textContent?.trim();
+    expect(lastUpdated).toContain('08');
+  });
+
+  it('renders 24/7, next_change badges, today_schedule callout, and omits unknown badge when no status sensor exists', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-06-08T18:20:00'));
+
+    const h24 = createMockOsservaprezziStation({
+      id: 'h24',
+      name: 'Eni H24',
+      brand: 'Eni',
+      fuels: [{ key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.799' }],
+      status: { state: 'on', scheduleStatus: 'always_open', todaySchedule: '24/7' },
+      nextChange: { state: '', changeType: 'always_open' },
+    });
+
+    const closingSoon = createMockOsservaprezziStation({
+      id: 'closing',
+      name: 'Tamoil',
+      brand: 'Tamoil',
+      fuels: [{ key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.809' }],
+      status: { state: 'on', scheduleStatus: 'scheduled', todaySchedule: '08:00-19:00' },
+      nextChange: { state: '2026-06-08T19:00:00', changeType: 'closes_at' },
+    });
+
+    const noHours = createMockOsservaprezziStation({
+      id: 'nohours',
+      name: 'Pompa Bianca',
+      brand: 'PompeBianche',
+      fuels: [{ key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.749' }],
+    });
+
+    hass.entities = { ...h24.entities, ...closingSoon.entities, ...noHours.entities };
+    hass.states = { ...h24.states, ...closingSoon.states, ...noHours.states };
+    hass.devices = { ...h24.devices, ...closingSoon.devices, ...noHours.devices };
+    element.hass = hass;
+    element.setConfig({
+      type: 'custom:tankerkoenig-card',
+      stations: [h24.device_id, closingSoon.device_id, noHours.device_id],
+    });
+    await element.updateComplete;
+
+    const stationEls = Array.from(element.shadowRoot?.querySelectorAll('.station') ?? []);
+    expect(stationEls[0].querySelector('.badge')?.textContent?.trim()).toBe('24/7');
+    expect(stationEls[1].querySelector('.badge')?.textContent?.trim()).toBe('Chiude presto');
+    expect(stationEls[2].querySelector('.badge')).toBeNull();
+
+    // Clicking the badge of the scheduled station expands today_schedule in the callout
+    (stationEls[1].querySelector('.badge') as HTMLElement).click();
+    await element.updateComplete;
+    const callout = element.shadowRoot?.querySelector('.opening-hours-callout');
+    expect(callout?.textContent).toContain('Oggi');
+    expect(callout?.textContent).toContain('08:00-19:00');
+  });
+
+  it('parses MIMIT station_address and uses StationLocationSensor coordinates for map links', async () => {
+    const conad = createMockOsservaprezziStation({
+      id: 'conad',
+      name: 'Conad Self',
+      brand: 'Conad',
+      address: 'BORGHESANO LUCCHESE 2 - 00146 ROMA (RM)',
+      latitude: 41.855,
+      longitude: 12.444,
+      fuels: [{ key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.759' }],
+    });
+
+    hass.entities = conad.entities;
+    hass.states = conad.states;
+    hass.devices = conad.devices;
+    element.hass = hass;
+    element.setConfig({
+      type: 'custom:tankerkoenig-card',
+      stations: [conad.device_id],
+      clickable_addresses: true,
+      map_provider: 'waze',
+    });
+    await element.updateComplete;
+
+    const link = element.shadowRoot?.querySelector('.address-link') as HTMLAnchorElement;
+    expect(link?.textContent?.trim()).toBe('Borghesano Lucchese 2, 00146 Roma (RM)');
+    expect(link?.getAttribute('href')).toBe('https://waze.com/ul?ll=41.855,12.444&navigate=yes');
+  });
+
+  it('scopes tankerkoenig WS calls exclusively to Tankerkönig stations on mixed cards', async () => {
+    const tk = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+    for (const [id, entry] of Object.entries(tk.entities)) {
+      tk.entities[id] = { ...entry, platform: 'tankerkoenig' };
+    }
+    const op = createMockOsservaprezziStation({
+      id: 'eni',
+      name: 'Eni',
+      brand: 'Eni',
+      fuels: [{ key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.799' }],
+      status: { state: 'on', scheduleStatus: 'scheduled', todaySchedule: '07:00-20:00' },
+    });
+
+    hass.services = { tankerkoenig: { get_opening_times: {} } };
+    (hass.callWS as Mock).mockResolvedValue({ response: {} });
+    hass.entities = { ...tk.entities, ...op.entities };
+    hass.states = { ...tk.states, ...op.states };
+    hass.devices = { ...tk.devices, ...op.devices };
+    element.hass = hass;
+    element.setConfig({
+      type: 'custom:tankerkoenig-card',
+      stations: [tk.device_id, op.device_id],
+      show_price_changes: true,
+    });
+    await element.updateComplete;
+
+    const calls = (hass.callWS as Mock).mock.calls.map((c) => c[0]);
+    const openingCall = calls.find((c) => c.service === 'get_opening_times');
+    expect(openingCall?.target?.entity_id).toEqual(['binary_sensor.aral_status']);
+
+    const historyCall = calls.find((c) => c.type === 'history/history_during_period');
+    expect(historyCall?.entity_ids).toEqual(['sensor.aral_e5']);
+  });
+
+  it('excludes Osservaprezzi Hub from getStubConfig and getEntitySuggestion while supporting station devices', () => {
+    const op = createMockOsservaprezziStation({
+      id: 'eni',
+      name: 'Eni',
+      brand: 'Eni',
+      fuels: [{ key: 'benzina_self', name: 'Benzina', mode: 'self', price: '1.799' }],
+    });
+
+    const hubDeviceId = 'device-op-hub';
+    hass.devices = {
+      [hubDeviceId]: {
+        id: hubDeviceId,
+        name: 'Osservaprezzi Carburanti',
+        identifiers: [['osservaprezzi_carburanti', 'hub']],
+      },
+      ...op.devices,
+    };
+    hass.entities = {
+      'sensor.osservaprezzi_carburanti_piu_economico_benzina': {
+        entity_id: 'sensor.osservaprezzi_carburanti_piu_economico_benzina',
+        device_id: hubDeviceId,
+        platform: 'osservaprezzi_carburanti',
+      },
+      ...op.entities,
+    };
+    hass.states = {
+      'sensor.osservaprezzi_carburanti_piu_economico_benzina': {
+        entity_id: 'sensor.osservaprezzi_carburanti_piu_economico_benzina',
+        state: '1.750',
+        attributes: { stations_compared: 1 },
+        last_changed: '2026-06-08T08:00:00Z',
+        last_updated: '2026-06-08T08:00:00Z',
+      },
+      ...op.states,
+    };
+
+    expect(TankerkoenigCardClass.getStubConfig(hass)).toEqual({
+      title: 'Osservaprezzi Carburanti',
+      stations: [op.device_id],
+    });
+    expect(
+      TankerkoenigCardClass.getEntitySuggestion(hass, 'sensor.osservaprezzi_carburanti_piu_economico_benzina'),
+    ).toBeNull();
+    expect(TankerkoenigCardClass.getEntitySuggestion(hass, 'sensor.eni_benzina_self')?.config).toEqual({
+      type: 'custom:tankerkoenig-card',
+      title: 'Osservaprezzi Carburanti',
+      stations: [op.device_id],
+    });
+  });
+
+  it('resolves Italian gas station brands to bundled PNG logo files', () => {
+    const LOGO_BASE_URL =
+      'https://raw.githubusercontent.com/timmaurice/lovelace-tankerkoenig-card/main/src/gasstation_logos/';
+    const italianBrands = [
+      'Eni',
+      'Agip',
+      'Enilive',
+      'Q8',
+      'Q8 Easy',
+      'Kuwait Petroleum',
+      'IP',
+      'IP Matic',
+      'Italiana Petroli',
+      'Tamoil',
+      'Repsol',
+      'Conad',
+      'Coop',
+      'Enercoop',
+      'Beyfin',
+      'TotalErg',
+    ];
+    const bundledLogos = Object.keys(import.meta.glob('../src/gasstation_logos/*.png')).map((path) =>
+      path.slice(path.lastIndexOf('/') + 1),
+    );
+    for (const brand of italianBrands) {
+      const file = utils.getLogoUrl(brand).slice(LOGO_BASE_URL.length);
+      expect(bundledLogos, `${brand} -> ${file}`).toContain(file);
+    }
   });
 });

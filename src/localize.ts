@@ -2,11 +2,13 @@ import { HomeAssistant } from './types';
 
 import de from './translation/de.json';
 import en from './translation/en.json';
+import it from './translation/it.json';
 import uk from './translation/uk.json';
 
 const translations = {
   de,
   en,
+  it,
   uk,
 };
 

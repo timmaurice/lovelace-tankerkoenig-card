@@ -87,6 +87,9 @@
     "entity_not_found": "Сутність не знайдено: {entity}",
     "entity_unavailable": "Сутність недоступна: {entity}",
     "entity_not_numeric": "Сутність не повертає число: {entity}",
-    "status_unknown": "Статус невідомий"
+    "status_unknown": "Статус невідомий",
+    "service_mode_self": "Self",
+    "service_mode_served": "З оператором",
+    "price_stale": "Застаріла ціна"
   }
 }

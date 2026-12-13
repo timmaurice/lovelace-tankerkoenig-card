@@ -258,6 +258,8 @@
   .prices.prices-side-by-side .price-container {
     align-items: center;
     flex-direction: column;
+    min-width: 0;
+    width: auto;
 
     &.diesel,
     &.e10,
