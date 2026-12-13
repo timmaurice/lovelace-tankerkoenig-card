@@ -219,6 +219,10 @@ stations:
     name: My Favorite Station
 ```
 
+## Video
+
+https://github.com/user-attachments/assets/52b3808f-c32e-45f7-8aa6-01ec7dab3266
+
 <!-- ha-marketplace:exclude-start -->
 
 ## Development
