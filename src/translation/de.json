@@ -45,6 +45,8 @@
     "station_fallback_name": "Tankstelle {index}",
     "logo_url": "Logo-URL (Optional)",
     "logo_url_placeholder": "Pfad zu einem benutzerdefinierten Logo",
+    "discount": "Rabatt in ct/l (Optional)",
+    "discount_placeholder": "z. B. 2 für den Rabatt einer Kundenkarte",
     "save": "Speichern",
     "cancel": "Abbrechen",
     "tab_select": "Auswählen",
@@ -87,6 +89,8 @@
     "entity_not_found": "Entität nicht gefunden: {entity}",
     "entity_unavailable": "Entität nicht verfügbar: {entity}",
     "entity_not_numeric": "Entität liefert keinen Zahlenwert: {entity}",
-    "status_unknown": "Status unbekannt"
+    "status_unknown": "Status unbekannt",
+    "discount_badge": "−{amount} ct",
+    "discount_title": "Dein Rabatt von {amount} ct/l wird beim Sortieren abgezogen. Angezeigt wird der ausgeschriebene Preis."
   }
 }

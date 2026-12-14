@@ -45,6 +45,8 @@
     "station_fallback_name": "Station {index}",
     "logo_url": "Logo URL (Optional)",
     "logo_url_placeholder": "Path to a custom logo",
+    "discount": "Discount in ct/l (Optional)",
+    "discount_placeholder": "e.g. 2 for a loyalty card discount",
     "save": "Save",
     "cancel": "Cancel",
     "tab_select": "Select",
@@ -87,6 +89,8 @@
     "entity_not_found": "Entity not found: {entity}",
     "entity_unavailable": "Entity unavailable: {entity}",
     "entity_not_numeric": "Entity does not report a number: {entity}",
-    "status_unknown": "Status unknown"
+    "status_unknown": "Status unknown",
+    "discount_badge": "−{amount} ct",
+    "discount_title": "Your discount of {amount} ct/l is deducted when sorting. The price shown is the posted one."
   }
 }

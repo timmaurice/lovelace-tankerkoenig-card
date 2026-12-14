@@ -45,6 +45,8 @@
     "station_fallback_name": "Станція {index}",
     "logo_url": "URL логотипу (необовʼязково)",
     "logo_url_placeholder": "Шлях до власного логотипу",
+    "discount": "Знижка в ct/л (необов'язково)",
+    "discount_placeholder": "напр. 2 для знижки за картою лояльності",
     "save": "Зберегти",
     "cancel": "Скасувати",
     "tab_select": "Вибір",
@@ -87,6 +89,8 @@
     "entity_not_found": "Сутність не знайдено: {entity}",
     "entity_unavailable": "Сутність недоступна: {entity}",
     "entity_not_numeric": "Сутність не повертає число: {entity}",
-    "status_unknown": "Статус невідомий"
+    "status_unknown": "Статус невідомий",
+    "discount_badge": "−{amount} ct",
+    "discount_title": "Вашу знижку {amount} ct/л враховано під час сортування. Показано ціну на табло."
   }
 }

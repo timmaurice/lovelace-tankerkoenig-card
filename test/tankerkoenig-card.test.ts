@@ -593,6 +593,68 @@ describe('TankerkoenigCard', () => {
       expect(stationNames?.[1].textContent).toBe('Station 1');
     });
 
+    describe('discount', () => {
+      it('should sort by the price minus the discount and keep the posted price on display', async () => {
+        const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.719' });
+        const station2 = createMockStation('station2', 'Station 2', 'Brand2', { e10: '1.709' });
+
+        await setupCard(
+          {
+            sort_by: 'e10',
+            stations: [{ device: station1.device_id, discount: 2 }, station2.device_id],
+          },
+          station1,
+          station2,
+        );
+
+        const stationEls = element.shadowRoot?.querySelectorAll('.station');
+        expect(stationEls?.[0].querySelector('.station-name')?.textContent).toBe('Station 1');
+        expect(stationEls?.[0].querySelector('.price')?.textContent).toContain('1.71');
+        expect(stationEls?.[0].querySelector('.badge-discount')?.textContent).toBe('−2 ct');
+        expect(stationEls?.[1].querySelector('.badge-discount')).toBeNull();
+      });
+
+      it('should pick the discounted station for show_only_cheapest', async () => {
+        const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.719' });
+        const station2 = createMockStation('station2', 'Station 2', 'Brand2', { e10: '1.709' });
+
+        await setupCard(
+          {
+            sort_by: 'e10',
+            show_only_cheapest: true,
+            stations: [{ device: station1.device_id, discount: 2 }, station2.device_id],
+          },
+          station1,
+          station2,
+        );
+
+        const stationEls = element.shadowRoot?.querySelectorAll('.station');
+        expect(stationEls?.length).toBe(1);
+        expect(stationEls?.[0].querySelector('.station-name')?.textContent).toBe('Station 1');
+      });
+
+      it('should ignore a discount that is not a positive number', async () => {
+        const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.719' });
+        const station2 = createMockStation('station2', 'Station 2', 'Brand2', { e10: '1.709' });
+
+        await setupCard(
+          {
+            sort_by: 'e10',
+            stations: [
+              { device: station1.device_id, discount: -5 },
+              { device: station2.device_id, discount: 'two' as unknown as number },
+            ],
+          },
+          station1,
+          station2,
+        );
+
+        const stationEls = element.shadowRoot?.querySelectorAll('.station');
+        expect(stationEls?.[0].querySelector('.station-name')?.textContent).toBe('Station 2');
+        expect(element.shadowRoot?.querySelector('.badge-discount')).toBeNull();
+      });
+    });
+
     describe('show_only_cheapest', () => {
       it('should show only the cheapest station when show_only_cheapest is true', async () => {
         const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.80' });

@@ -74,6 +74,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
   @state() private _dialogParams: Partial<DialogParams> = {};
   @state() private _customizeInputValue = '';
   @state() private _customizeNameInputValue = '';
+  @state() private _customizeDiscountInputValue = '';
   @state() private _selectedTab = 0;
   @state() private _activeColorPicker: string | null = null;
   @state() private _addressExpanded = false;
@@ -114,6 +115,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
       changedProps.has('_stationsData') ||
       changedProps.has('_customizeInputValue') ||
       changedProps.has('_customizeNameInputValue') ||
+      changedProps.has('_customizeDiscountInputValue') ||
       changedProps.has('_draggedIndex') ||
       changedProps.has('_dragOverIndex')
     ) {
@@ -648,6 +650,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
     const deviceId = typeof station === 'string' ? station : station.device;
     this._customizeInputValue = (typeof station === 'object' && station.logo) || '';
     this._customizeNameInputValue = (typeof station === 'object' && station.name) || '';
+    this._customizeDiscountInputValue = typeof station === 'object' && station.discount ? String(station.discount) : '';
     this._dialogParams = {
       index,
       station,
@@ -682,6 +685,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
           this._isCustomizeDialogOpen = false;
           this._customizeInputValue = '';
           this._customizeNameInputValue = '';
+          this._customizeDiscountInputValue = '';
         }}
       >
         <div>
@@ -696,6 +700,12 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
             .value=${this._customizeInputValue}
             @input=${(e: Event) => (this._customizeInputValue = (e.target as HTMLInputElement).value)}
           ></ha-input>
+          <ha-input
+            .label=${localize(this.hass, 'component.tankerkoenig-card.editor.discount')}
+            .placeholder=${localize(this.hass, 'component.tankerkoenig-card.editor.discount_placeholder')}
+            .value=${this._customizeDiscountInputValue}
+            @input=${(e: Event) => (this._customizeDiscountInputValue = (e.target as HTMLInputElement).value)}
+          ></ha-input>
         </div>
         <div class="dialog-actions" slot="footer">
           <button
@@ -704,6 +714,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
               this._isCustomizeDialogOpen = false;
               this._customizeInputValue = '';
               this._customizeNameInputValue = '';
+              this._customizeDiscountInputValue = '';
             }}
           >
             ${localize(this.hass, 'component.tankerkoenig-card.editor.cancel')}
@@ -726,19 +737,24 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
     const { index, deviceId, station } = this._dialogParams;
     const logo = this._customizeInputValue;
     const name = this._customizeNameInputValue;
+    // German users type "1,5"; anything that is not a positive number means no discount.
+    const parsedDiscount = parseFloat(this._customizeDiscountInputValue.replace(',', '.'));
+    const discount = Number.isFinite(parsedDiscount) && parsedDiscount > 0 ? parsedDiscount : undefined;
 
     if (index === undefined || deviceId === undefined || station === undefined) {
       return;
     }
 
-    if (name || logo) {
+    if (name || logo || discount) {
       const newStationConf: {
         device: string;
         name?: string;
         logo?: string;
+        discount?: number;
       } = { device: deviceId };
       if (name) newStationConf.name = name;
       if (logo) newStationConf.logo = logo;
+      if (discount) newStationConf.discount = discount;
       this._updateStation(index, newStationConf);
     } else {
       // If the value is cleared, revert to the simple device ID string
