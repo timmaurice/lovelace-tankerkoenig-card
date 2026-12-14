@@ -93,7 +93,9 @@ export interface LovelaceCardEditor extends HTMLElement {
   setConfig(config: LovelaceCardConfig): void;
 }
 
-export type StationConfig = string | { device: string; logo?: string; name?: string };
+// discount: cents per litre the user gets off at this station (a loyalty card, an app), used for
+// sorting and shown as a badge. The posted price stays on display, matching the sign.
+export type StationConfig = string | { device: string; logo?: string; name?: string; discount?: number };
 
 export interface TankerkoenigCardConfig extends LovelaceCardConfig {
   title?: string;

@@ -32,6 +32,14 @@
   border: 1px solid color-mix(in srgb, var(--teal-color, #009688) 30%, transparent);
 }
 
+// The badge text is "-2 ct": an uppercase "CT" reads as a different unit.
+.badge-discount {
+  background-color: color-mix(in srgb, var(--primary-color, #03a9f4) 15%, transparent);
+  border: 1px solid color-mix(in srgb, var(--primary-color, #03a9f4) 30%, transparent);
+  color: color-mix(in srgb, var(--primary-color, #03a9f4) 80%, var(--primary-text-color));
+  text-transform: none;
+}
+
 .badge-open {
   background-color: rgba(76, 175, 80, 0.15);
   border: 1px solid rgba(76, 175, 80, 0.3);

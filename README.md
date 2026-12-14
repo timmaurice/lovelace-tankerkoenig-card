@@ -15,6 +15,7 @@ A custom Lovelace card for Home Assistant to display fuel prices from [Tankerkö
 
 - Displays prices for multiple fuel stations from the [Tankerkönig integration](https://www.home-assistant.io/integrations/tankerkoenig/).
 - Sort stations by price for a specific fuel type.
+- Take your own discount at a station (loyalty card, app) into account when sorting.
 - Show only the X cheapest stations based on a selected fuel type.
 - Show/hide station address (with clickable maps navigation link) and last updated timestamp.
 - Customize the order of displayed fuel types.
@@ -154,7 +155,7 @@ If you added `stylesheet.css` as a dashboard resource for an earlier version, yo
 | --------------------------- | ----------------------------------- | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
 | `type`                      | string                              | **Required**                | `custom:tankerkoenig-card`                                                                                                         |
 | `title`                     | string                              | `(none)`                    | The title of the card.                                                                                                             |
-| `stations`                  | list (string or object)             | **Required**                | A list of device IDs. To set a custom name or logo, use an object: `{ device: '...', name: '...', logo: '...' }`.                  |
+| `stations`                  | list (string or object)             | **Required**                | Device IDs, or objects with a custom name, logo or discount. See [Station Object Parameters](#station-object-parameters).          |
 | `show_address`              | boolean                             | `(unset)`                   | Deprecated. `false` still hides the whole address; use `show_street`/`show_postcode`/`show_city` instead.                          |
 | `show_street`               | boolean                             | `true`                      | Show the street and house number of the station.                                                                                   |
 | `show_postcode`             | boolean                             | `true`                      | Show the postcode of the station.                                                                                                  |
@@ -183,11 +184,12 @@ Public holidays come from the [Holiday](https://www.home-assistant.io/integratio
 
 ### Station Object Parameters
 
-| Name     | Type   | Required     | Description                                          |
-| -------- | ------ | ------------ | ---------------------------------------------------- |
-| `device` | string | **Required** | The device ID of the Tankerkönig station.            |
-| `name`   | string | `(none)`     | A custom name to overwrite the default station name. |
-| `logo`   | string | `(none)`     | A URL to a custom logo for the station.              |
+| Name       | Type   | Required     | Description                                                                                                                                                                                                        |
+| ---------- | ------ | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `device`   | string | **Required** | The device ID of the Tankerkönig station.                                                                                                                                                                          |
+| `name`     | string | `(none)`     | A custom name to overwrite the default station name.                                                                                                                                                               |
+| `logo`     | string | `(none)`     | A URL to a custom logo for the station.                                                                                                                                                                            |
+| `discount` | number | `(none)`     | Your discount at this station in cents per litre, e.g. `2` for a loyalty card. Sorting and "show only the cheapest" use the price minus the discount; the card still shows the posted price, with a "−2 ct" badge. |
 
 ### Examples
 

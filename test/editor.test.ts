@@ -345,6 +345,30 @@ describe('TankerkoenigCardEditor', () => {
       fireEventSpy.mockRestore();
     });
 
+    it('should store a discount typed with a decimal comma as a number', async () => {
+      const fireEventSpy = vi.spyOn(utils, 'fireEvent');
+      element['_showCustomizeDialog']('device-2', 1);
+      element['_customizeDiscountInputValue'] = '1,5';
+      element['_confirmCustomize']();
+
+      const saved = (fireEventSpy.mock.calls.at(-1)?.[2] as { config: TankerkoenigCardConfig }).config;
+      expect(saved.stations?.[1]).toEqual({ device: 'device-2', discount: 1.5 });
+      fireEventSpy.mockRestore();
+    });
+
+    it('should drop a discount that is not a positive number', async () => {
+      const fireEventSpy = vi.spyOn(utils, 'fireEvent');
+      element.setConfig({ ...config, stations: ['device-1', { device: 'device-2', discount: 2 }, 'device-3'] });
+      element['_showCustomizeDialog']({ device: 'device-2', discount: 2 }, 1);
+      expect(element['_customizeDiscountInputValue']).toBe('2');
+      element['_customizeDiscountInputValue'] = 'abc';
+      element['_confirmCustomize']();
+
+      const saved = (fireEventSpy.mock.calls.at(-1)?.[2] as { config: TankerkoenigCardConfig }).config;
+      expect(saved.stations?.[1]).toBe('device-2');
+      fireEventSpy.mockRestore();
+    });
+
     it('should fall back to the plain device id when both fields are cleared', async () => {
       const fireEventSpy = vi.spyOn(utils, 'fireEvent');
       element.setConfig({ ...config, stations: ['device-1', { device: 'device-2', name: 'Corner' }, 'device-3'] });

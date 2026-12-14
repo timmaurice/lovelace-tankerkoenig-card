@@ -15,6 +15,7 @@ import { localize } from './localize';
 import {
   fireEvent,
   formatDate,
+  formatNumber,
   formatPrice,
   pricePlaceholder,
   formatTimeOfDay,
@@ -49,6 +50,7 @@ interface Station {
   name?: string;
   logo?: string;
   status?: string;
+  discount?: number;
 }
 
 type LovelaceCardConstructor = new () => LovelaceCard;
@@ -254,8 +256,11 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
 
     // Reading the state straight out of hass.states threw for an entity that has since
     // disappeared from the registry but is still in a stale station cache.
-    const sortPrice = (station: Station): number | undefined =>
-      resolveEntity(this.hass, station[sortBy as keyof Station], { numeric: true }).value;
+    // Sorted by what the user pays: the posted price minus their discount (cents per litre).
+    const sortPrice = (station: Station): number | undefined => {
+      const price = resolveEntity(this.hass, station[sortBy as 'e5' | 'e10' | 'diesel'], { numeric: true }).value;
+      return price === undefined ? undefined : price - (station.discount ?? 0) / 100;
+    };
 
     if (sortBy && sortBy !== 'none') {
       stationEntries.sort(([, stationA], [, stationB]) => {
@@ -315,6 +320,12 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
 
       if (typeof station !== 'string' && (station as { name?: string }).name) {
         stations[deviceId].name = (station as { name: string }).name;
+      }
+
+      // YAML can hand over a string or a negative number; only a positive amount is a discount.
+      const discount = typeof station === 'string' ? undefined : Number(station.discount);
+      if (discount !== undefined && Number.isFinite(discount) && discount > 0) {
+        stations[deviceId].discount = discount;
       }
 
       deviceEntityIds.forEach((entityId) => {
@@ -876,6 +887,17 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
               >`;
             }
 
+            const discount = station.discount
+              ? { amount: formatNumber(station.discount, this.hass, { maximumFractionDigits: 2 }) }
+              : undefined;
+            const discountHtml = discount
+              ? html`<span
+                  class="badge badge-discount"
+                  title=${localize(this.hass, 'component.tankerkoenig-card.card.discount_title', discount)}
+                  >${localize(this.hass, 'component.tankerkoenig-card.card.discount_badge', discount)}</span
+                >`
+              : '';
+
             // With the badge hidden the name opens the hours, or they could not be reached (#114).
             const isNameButton = Boolean(openingHours) && !badgeText;
 
@@ -975,9 +997,13 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                   </div>
                   ${address ? html`<div class="row-2"><span class="address">${addressHtml}</span></div>` : ''}
                   ${
-                    badgeHtml || this._config.show_last_updated
+                    badgeHtml || discountHtml || this._config.show_last_updated
                       ? html`<div class="row-3">
-                          ${badgeHtml ? html`<div class="badge-container">${badgeHtml}</div>` : ''}
+                          ${
+                            badgeHtml || discountHtml
+                              ? html`<div class="badge-container">${badgeHtml}${discountHtml}</div>`
+                              : ''
+                          }
                           ${
                             this._config.show_last_updated
                               ? html`<span class="last-updated">${formatDate(stateObj.last_updated, this.hass)}</span>`
@@ -999,7 +1025,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                   )}
                 >
                   ${fuelTypesToRender.map((fuel) => {
-                    const entityId = station[fuel as keyof Station];
+                    const entityId = station[fuel as 'e5' | 'e10' | 'diesel'];
                     if (!entityId) return '';
 
                     // A configured price entity that cannot be read is worth saying out loud:
