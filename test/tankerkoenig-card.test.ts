@@ -1351,6 +1351,34 @@ describe('TankerkoenigCard', () => {
       }
     });
 
+    it('should search for a Holiday calendar once per registry, not on every update', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+      hass.services = {};
+      await setupCard({}, station);
+
+      let scans = 0;
+      const entities = new Proxy(hass.entities, {
+        ownKeys: (target) => {
+          scans += 1;
+          return Reflect.ownKeys(target);
+        },
+      });
+      element.hass = { ...hass, entities };
+      await element.updateComplete;
+      scans = 0;
+      for (let i = 0; i < 10; i += 1) {
+        element.hass = { ...hass, entities };
+        await element.updateComplete;
+      }
+      expect(scans).toBe(0);
+
+      // A calendar set up while the dashboard is open is still found right away.
+      const calendar = { entity_id: 'calendar.berlin', platform: 'holiday' };
+      element.hass = { ...hass, entities: { ...hass.entities, 'calendar.berlin': calendar } };
+      await element.updateComplete;
+      expect(openingTimesCalls()[0][0]).toMatchObject({ target: { entity_id: 'calendar.berlin' } });
+    });
+
     it('should show the opening times the action returns', async () => {
       const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
       answerWith({

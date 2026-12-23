@@ -100,6 +100,8 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
   @state() private _openingTimes: Record<string, RawOpeningTime[]> = {};
   @state() private _holidays: ReadonlySet<string> = new Set();
   private _holidaysFetchedAt = 0;
+  // The entity registry that was searched for a Holiday calendar without finding one.
+  private _noHolidaysIn?: HomeAssistant['entities'];
   private _openingTimesFetchedAt = 0;
   private _openingTimesPending = false;
   private _openingTimesFor = '';
@@ -592,10 +594,14 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
   // The public holidays of the next week from the Holiday integration's calendar, which is set
   // up for the user's own country and state. Without one, holidays are not told apart.
   private async _fetchHolidays(): Promise<void> {
-    const calendar = Object.values(this.hass?.entities ?? {}).find(
+    if (!this.hass || this._noHolidaysIn === this.hass.entities) return;
+    const calendar = Object.values(this.hass.entities).find(
       (entity) => entity.platform === 'holiday' && entity.entity_id.startsWith('calendar.'),
     )?.entity_id;
-    if (!calendar) return;
+    if (!calendar) {
+      this._noHolidaysIn = this.hass.entities;
+      return;
+    }
 
     this._holidaysFetchedAt = Date.now();
     const start = new Date();
