@@ -256,10 +256,11 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
 
     // Reading the state straight out of hass.states threw for an entity that has since
     // disappeared from the registry but is still in a stale station cache.
-    // Sorted by what the user pays: the posted price minus their discount (cents per litre).
+    // Sorted by what the user pays: the posted price minus their discount (cents per litre), in
+    // whole tenths of a cent, because 1.501 - 0.01 is not 1.491 in floating point.
     const sortPrice = (station: Station): number | undefined => {
       const price = resolveEntity(this.hass, station[sortBy as 'e5' | 'e10' | 'diesel'], { numeric: true }).value;
-      return price === undefined ? undefined : price - (station.discount ?? 0) / 100;
+      return price === undefined ? undefined : Math.round(price * 1000 - (station.discount ?? 0) * 10);
     };
 
     if (sortBy && sortBy !== 'none') {

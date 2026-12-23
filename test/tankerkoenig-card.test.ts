@@ -655,6 +655,22 @@ describe('TankerkoenigCard', () => {
       });
     });
 
+    it('should keep the configured order when a discount makes two prices equal', async () => {
+      // 1.501 - 0.01 is 1.4909999999999999 in floating point, so station 2 used to win this tie.
+      const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.491' });
+      const station2 = createMockStation('station2', 'Station 2', 'Brand2', { e10: '1.501' });
+      const stations = [station1.device_id, { device: station2.device_id, discount: 1 }];
+
+      await setupCard({ sort_by: 'e10', stations }, station1, station2);
+      const names = () =>
+        [...(element.shadowRoot?.querySelectorAll('.station-name') ?? [])].map((name) => name.textContent);
+      expect(names()).toEqual(['Station 1', 'Station 2']);
+
+      element.setConfig({ ...config, show_only_cheapest: true });
+      await element.updateComplete;
+      expect(names()).toEqual(['Station 1']);
+    });
+
     describe('show_only_cheapest', () => {
       it('should show only the cheapest station when show_only_cheapest is true', async () => {
         const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.80' });
