@@ -429,7 +429,12 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         }
       }
 
-      if (hasChanged || oldHass.language !== this.hass.language) {
+      if (
+        hasChanged ||
+        oldHass.language !== this.hass.language ||
+        oldHass.locale !== this.hass.locale ||
+        oldHass.devices !== this.hass.devices
+      ) {
         return true;
       }
     }

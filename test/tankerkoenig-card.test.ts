@@ -1069,6 +1069,21 @@ describe('TankerkoenigCard', () => {
       expect(hass.callWS as Mock).not.toHaveBeenCalled();
     });
 
+    it('should render a new number format or station name without waiting for a price', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+      await setupCard({}, station);
+
+      const locale = { ...hass.locale, number_format: 'decimal_comma' as const };
+      element.hass = { ...hass, locale };
+      await element.updateComplete;
+      expect(element.shadowRoot?.querySelector('.price')?.textContent).toContain('1,89');
+
+      const device = { ...hass.devices[station.device_id], name_by_user: 'Corner station' };
+      element.hass = { ...hass, locale, devices: { [station.device_id]: device } };
+      await element.updateComplete;
+      expect(element.shadowRoot?.querySelector('.station-name')?.textContent).toBe('Corner station');
+    });
+
     it('should derive a price direction from the observed change without asking for history', async () => {
       const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.809' });
       (hass.callWS as Mock).mockResolvedValue({});
