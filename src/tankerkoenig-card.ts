@@ -308,7 +308,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     const candidateEntities: Set<string> = new Set();
 
     config.stations.forEach((station: StationConfig) => {
-      const deviceId = typeof station === 'string' ? station : (station as { device: string }).device;
+      const deviceId = typeof station === 'string' ? station : station.device;
 
       const deviceEntityIds = deviceToEntities[deviceId] || [];
       deviceEntityIds.forEach((entityId) => candidateEntities.add(entityId));
@@ -317,12 +317,12 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         stations[deviceId] = {};
       }
 
-      if (typeof station !== 'string' && (station as { logo?: string }).logo) {
-        stations[deviceId].logo = (station as { logo: string }).logo;
+      if (typeof station !== 'string' && station.logo) {
+        stations[deviceId].logo = station.logo;
       }
 
-      if (typeof station !== 'string' && (station as { name?: string }).name) {
-        stations[deviceId].name = (station as { name: string }).name;
+      if (typeof station !== 'string' && station.name) {
+        stations[deviceId].name = station.name;
       }
 
       // YAML can hand over a string or a negative number; only a positive amount is a discount.
