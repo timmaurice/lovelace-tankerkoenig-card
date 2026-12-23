@@ -1000,6 +1000,46 @@ describe('TankerkoenigCard', () => {
       expect(hass.callWS as Mock).toHaveBeenCalledTimes(1);
     });
 
+    // What Home Assistant writes for a sensor that is unavailable: no fuel_type, no address.
+    const makeUnavailable = (station: ReturnType<typeof createMockStation>, entityIds: string[]) => {
+      const states = { ...station.states };
+      for (const id of entityIds) states[id] = { ...states[id], state: 'unavailable', attributes: { restored: true } };
+      return states;
+    };
+
+    it('should show a price again after its sensor was unavailable when the card loaded', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899', diesel: '1.699' });
+      station.entities['sensor.aral_diesel'].translation_key = 'diesel';
+      const available = station.states;
+      station.states = makeUnavailable(station, ['sensor.aral_diesel']);
+      await setupCard({ fuel_types: ['e5', 'diesel'] }, station);
+
+      const diesel = () => element.shadowRoot?.querySelector('.price-container.diesel .price')?.textContent;
+      expect(diesel()).toContain('-.--');
+
+      element.hass = { ...hass, states: available };
+      await element.updateComplete;
+      expect(diesel()).toContain('1.69');
+    });
+
+    it('should show all prices again after a restart rebuilt the cache from unavailable sensors', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899', diesel: '1.699' });
+      station.entities['sensor.aral_e5'].translation_key = 'e5';
+      station.entities['sensor.aral_diesel'].translation_key = 'diesel';
+      await setupCard({ fuel_types: ['e5', 'diesel'] }, station);
+
+      // The reconnect replaces hass.entities, which rebuilds the cache.
+      const entities = { ...hass.entities };
+      const states = makeUnavailable(station, Object.keys(station.states));
+      element.hass = { ...hass, entities, states };
+      await element.updateComplete;
+      element.hass = { ...hass, entities, states: station.states };
+      await element.updateComplete;
+
+      const prices = [...(element.shadowRoot?.querySelectorAll('.price') ?? [])].map((price) => price.textContent);
+      expect(prices).toEqual([expect.stringContaining('1.89'), expect.stringContaining('1.69')]);
+    });
+
     it('should not refetch the history when an unrelated registry entry changes', async () => {
       const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.809' });
       (hass.callWS as Mock).mockResolvedValue({});

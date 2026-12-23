@@ -14,6 +14,7 @@ class PriceSensor(StationEntity, SensorEntity):
     def __init__(self, station: int, fuel: str, name: str) -> None:
         super().__init__(station, fuel, name)
         self._attr_native_value = 1.5
+        self._attr_translation_key = fuel
         self._attr_extra_state_attributes = {"fuel_type": fuel}
 
 

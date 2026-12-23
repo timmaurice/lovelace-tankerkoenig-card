@@ -333,7 +333,8 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         if (!stateObj) return;
 
         watchedEntities.add(entityId);
-        const fuelType = stateObj.attributes.fuel_type;
+        // An unavailable sensor has no fuel_type; the integration's translation key names the same fuel.
+        const fuelType = stateObj.attributes.fuel_type ?? hass.entities[entityId].translation_key;
 
         if (fuelType === 'e5') stations[deviceId].e5 = entityId;
         if (fuelType === 'e10') stations[deviceId].e10 = entityId;
