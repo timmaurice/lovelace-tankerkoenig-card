@@ -100,6 +100,8 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
   @state() private _openingTimes: Record<string, RawOpeningTime[]> = {};
   @state() private _holidays: ReadonlySet<string> = new Set();
   private _holidaysFetchedAt = 0;
+  // The entity registry that was searched for a Holiday calendar without finding one.
+  private _noHolidaysIn?: HomeAssistant['entities'];
   private _openingTimesFetchedAt = 0;
   private _openingTimesPending = false;
   private _openingTimesFor = '';
@@ -256,10 +258,11 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
 
     // Reading the state straight out of hass.states threw for an entity that has since
     // disappeared from the registry but is still in a stale station cache.
-    // Sorted by what the user pays: the posted price minus their discount (cents per litre).
+    // Sorted by what the user pays: the posted price minus their discount (cents per litre), in
+    // whole tenths of a cent, because 1.501 - 0.01 is not 1.491 in floating point.
     const sortPrice = (station: Station): number | undefined => {
       const price = resolveEntity(this.hass, station[sortBy as 'e5' | 'e10' | 'diesel'], { numeric: true }).value;
-      return price === undefined ? undefined : price - (station.discount ?? 0) / 100;
+      return price === undefined ? undefined : Math.round(price * 1000 - (station.discount ?? 0) * 10);
     };
 
     if (sortBy && sortBy !== 'none') {
@@ -305,7 +308,7 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     const candidateEntities: Set<string> = new Set();
 
     config.stations.forEach((station: StationConfig) => {
-      const deviceId = typeof station === 'string' ? station : (station as { device: string }).device;
+      const deviceId = typeof station === 'string' ? station : station.device;
 
       const deviceEntityIds = deviceToEntities[deviceId] || [];
       deviceEntityIds.forEach((entityId) => candidateEntities.add(entityId));
@@ -314,12 +317,12 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         stations[deviceId] = {};
       }
 
-      if (typeof station !== 'string' && (station as { logo?: string }).logo) {
-        stations[deviceId].logo = (station as { logo: string }).logo;
+      if (typeof station !== 'string' && station.logo) {
+        stations[deviceId].logo = station.logo;
       }
 
-      if (typeof station !== 'string' && (station as { name?: string }).name) {
-        stations[deviceId].name = (station as { name: string }).name;
+      if (typeof station !== 'string' && station.name) {
+        stations[deviceId].name = station.name;
       }
 
       // YAML can hand over a string or a negative number; only a positive amount is a discount.
@@ -333,7 +336,8 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         if (!stateObj) return;
 
         watchedEntities.add(entityId);
-        const fuelType = stateObj.attributes.fuel_type;
+        // An unavailable sensor has no fuel_type; the integration's translation key names the same fuel.
+        const fuelType = stateObj.attributes.fuel_type ?? hass.entities[entityId].translation_key;
 
         if (fuelType === 'e5') stations[deviceId].e5 = entityId;
         if (fuelType === 'e10') stations[deviceId].e10 = entityId;
@@ -427,7 +431,12 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
         }
       }
 
-      if (hasChanged || oldHass.language !== this.hass.language) {
+      if (
+        hasChanged ||
+        oldHass.language !== this.hass.language ||
+        oldHass.locale !== this.hass.locale ||
+        oldHass.devices !== this.hass.devices
+      ) {
         return true;
       }
     }
@@ -585,10 +594,14 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
   // The public holidays of the next week from the Holiday integration's calendar, which is set
   // up for the user's own country and state. Without one, holidays are not told apart.
   private async _fetchHolidays(): Promise<void> {
-    const calendar = Object.values(this.hass?.entities ?? {}).find(
+    if (!this.hass || this._noHolidaysIn === this.hass.entities) return;
+    const calendar = Object.values(this.hass.entities).find(
       (entity) => entity.platform === 'holiday' && entity.entity_id.startsWith('calendar.'),
     )?.entity_id;
-    if (!calendar) return;
+    if (!calendar) {
+      this._noHolidaysIn = this.hass.entities;
+      return;
+    }
 
     this._holidaysFetchedAt = Date.now();
     const start = new Date();

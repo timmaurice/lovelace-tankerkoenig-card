@@ -746,12 +746,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
     }
 
     if (name || logo || discount) {
-      const newStationConf: {
-        device: string;
-        name?: string;
-        logo?: string;
-        discount?: number;
-      } = { device: deviceId };
+      const newStationConf: Exclude<StationConfig, string> = { device: deviceId };
       if (name) newStationConf.name = name;
       if (logo) newStationConf.logo = logo;
       if (discount) newStationConf.discount = discount;

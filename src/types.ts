@@ -72,6 +72,7 @@ export interface HassEntityRegistryDisplayEntry {
   device_id?: string;
   domain?: string;
   platform?: string;
+  translation_key?: string;
 }
 
 // A basic representation of a Lovelace card

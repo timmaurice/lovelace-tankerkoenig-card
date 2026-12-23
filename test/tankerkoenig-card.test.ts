@@ -655,6 +655,22 @@ describe('TankerkoenigCard', () => {
       });
     });
 
+    it('should keep the configured order when a discount makes two prices equal', async () => {
+      // 1.501 - 0.01 is 1.4909999999999999 in floating point, so station 2 used to win this tie.
+      const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.491' });
+      const station2 = createMockStation('station2', 'Station 2', 'Brand2', { e10: '1.501' });
+      const stations = [station1.device_id, { device: station2.device_id, discount: 1 }];
+
+      await setupCard({ sort_by: 'e10', stations }, station1, station2);
+      const names = () =>
+        [...(element.shadowRoot?.querySelectorAll('.station-name') ?? [])].map((name) => name.textContent);
+      expect(names()).toEqual(['Station 1', 'Station 2']);
+
+      element.setConfig({ ...config, show_only_cheapest: true });
+      await element.updateComplete;
+      expect(names()).toEqual(['Station 1']);
+    });
+
     describe('show_only_cheapest', () => {
       it('should show only the cheapest station when show_only_cheapest is true', async () => {
         const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.80' });
@@ -1000,6 +1016,46 @@ describe('TankerkoenigCard', () => {
       expect(hass.callWS as Mock).toHaveBeenCalledTimes(1);
     });
 
+    // What Home Assistant writes for a sensor that is unavailable: no fuel_type, no address.
+    const makeUnavailable = (station: ReturnType<typeof createMockStation>, entityIds: string[]) => {
+      const states = { ...station.states };
+      for (const id of entityIds) states[id] = { ...states[id], state: 'unavailable', attributes: { restored: true } };
+      return states;
+    };
+
+    it('should show a price again after its sensor was unavailable when the card loaded', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899', diesel: '1.699' });
+      station.entities['sensor.aral_diesel'].translation_key = 'diesel';
+      const available = station.states;
+      station.states = makeUnavailable(station, ['sensor.aral_diesel']);
+      await setupCard({ fuel_types: ['e5', 'diesel'] }, station);
+
+      const diesel = () => element.shadowRoot?.querySelector('.price-container.diesel .price')?.textContent;
+      expect(diesel()).toContain('-.--');
+
+      element.hass = { ...hass, states: available };
+      await element.updateComplete;
+      expect(diesel()).toContain('1.69');
+    });
+
+    it('should show all prices again after a restart rebuilt the cache from unavailable sensors', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899', diesel: '1.699' });
+      station.entities['sensor.aral_e5'].translation_key = 'e5';
+      station.entities['sensor.aral_diesel'].translation_key = 'diesel';
+      await setupCard({ fuel_types: ['e5', 'diesel'] }, station);
+
+      // The reconnect replaces hass.entities, which rebuilds the cache.
+      const entities = { ...hass.entities };
+      const states = makeUnavailable(station, Object.keys(station.states));
+      element.hass = { ...hass, entities, states };
+      await element.updateComplete;
+      element.hass = { ...hass, entities, states: station.states };
+      await element.updateComplete;
+
+      const prices = [...(element.shadowRoot?.querySelectorAll('.price') ?? [])].map((price) => price.textContent);
+      expect(prices).toEqual([expect.stringContaining('1.89'), expect.stringContaining('1.69')]);
+    });
+
     it('should not refetch the history when an unrelated registry entry changes', async () => {
       const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.809' });
       (hass.callWS as Mock).mockResolvedValue({});
@@ -1011,6 +1067,21 @@ describe('TankerkoenigCard', () => {
       await element.updateComplete;
 
       expect(hass.callWS as Mock).not.toHaveBeenCalled();
+    });
+
+    it('should render a new number format or station name without waiting for a price', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+      await setupCard({}, station);
+
+      const locale = { ...hass.locale, number_format: 'decimal_comma' as const };
+      element.hass = { ...hass, locale };
+      await element.updateComplete;
+      expect(element.shadowRoot?.querySelector('.price')?.textContent).toContain('1,89');
+
+      const device = { ...hass.devices[station.device_id], name_by_user: 'Corner station' };
+      element.hass = { ...hass, locale, devices: { [station.device_id]: device } };
+      await element.updateComplete;
+      expect(element.shadowRoot?.querySelector('.station-name')?.textContent).toBe('Corner station');
     });
 
     it('should derive a price direction from the observed change without asking for history', async () => {
@@ -1278,6 +1349,34 @@ describe('TankerkoenigCard', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it('should search for a Holiday calendar once per registry, not on every update', async () => {
+      const station = createMockStation('aral', 'ARAL', 'ARAL', { e5: '1.899' });
+      hass.services = {};
+      await setupCard({}, station);
+
+      let scans = 0;
+      const entities = new Proxy(hass.entities, {
+        ownKeys: (target) => {
+          scans += 1;
+          return Reflect.ownKeys(target);
+        },
+      });
+      element.hass = { ...hass, entities };
+      await element.updateComplete;
+      scans = 0;
+      for (let i = 0; i < 10; i += 1) {
+        element.hass = { ...hass, entities };
+        await element.updateComplete;
+      }
+      expect(scans).toBe(0);
+
+      // A calendar set up while the dashboard is open is still found right away.
+      const calendar = { entity_id: 'calendar.berlin', platform: 'holiday' };
+      element.hass = { ...hass, entities: { ...hass.entities, 'calendar.berlin': calendar } };
+      await element.updateComplete;
+      expect(openingTimesCalls()[0][0]).toMatchObject({ target: { entity_id: 'calendar.berlin' } });
     });
 
     it('should show the opening times the action returns', async () => {
