@@ -16,6 +16,7 @@ A custom Lovelace card for Home Assistant to display fuel prices from [Tankerkö
 - Displays prices for multiple fuel stations from the [Tankerkönig integration](https://www.home-assistant.io/integrations/tankerkoenig/).
 - Sort stations by price for a specific fuel type.
 - Take your own discount at a station (loyalty card, app) into account when sorting.
+- See what filling up your car costs at each station, based on its tank level.
 - Show only the X cheapest stations based on a selected fuel type.
 - Show/hide station address (with clickable maps navigation link) and last updated timestamp.
 - Customize the order of displayed fuel types.
@@ -175,6 +176,21 @@ If you added `stylesheet.css` as a dashboard resource for an earlier version, yo
 | `font_scale`                | number                              | `100`                       | A percentage to scale the font size of the price and fuel type (e.g., `80` for 80%).                                               |
 | `show_24_7_badge`           | boolean                             | `true`                      | Show 24/7 Badge for open 24/7 stations.                                                                                            |
 | `show_opening_status`       | boolean                             | `true`                      | Show Opening Status badge (Closes soon / Opens at).                                                                                |
+| `tank_level_entity`         | string                              | `(none)`                    | A sensor with your car's tank level in percent. See [Cost of a Full Tank](#cost-of-a-full-tank).                                   |
+| `tank_size`                 | number                              | `(none)`                    | Your car's tank size in litres. Needed for the cost of a full tank.                                                                |
+| `tank_fuel_type`            | 'e5' \| 'e10' \| 'diesel'           | `sort_by`                   | The fuel your car takes. Without `sort_by`, the first of `fuel_types`.                                                             |
+
+### Cost of a Full Tank
+
+If your car reports its tank level in percent, the card can show what filling it up costs right now at each station:
+
+```yaml
+tank_level_entity: sensor.my_car_tank_level
+tank_size: 50 # example, use your car's tank size in litres
+tank_fuel_type: e10
+```
+
+The cost is shown in a bar below the prices. At a tank level of 75 %, it is the price of the missing 12.5 litres, minus your `discount` at that station. Without `tank_fuel_type`, the card uses the fuel type in `sort_by`, or the first one in `fuel_types` when the stations are not sorted by price. The cost is left out while the tank is full, the tank level is unavailable, or the station is closed or has no price.
 
 ### Opening Times
 

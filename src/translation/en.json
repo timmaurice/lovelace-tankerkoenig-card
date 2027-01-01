@@ -4,6 +4,7 @@
       "core": "Core Configuration",
       "display": "Display",
       "address": "Address Settings",
+      "tank": "Cost of a Full Tank",
       "font": "Font Settings",
       "color": "Color Settings"
     },
@@ -54,7 +55,11 @@
     "show_address_info": "Address Display",
     "show_address_detail": "Each switch controls the visibility of a part of the address. If none are selected, the address will be hidden.",
     "show_24_7_badge": "Show 24/7 Badge",
-    "show_opening_status": "Show Opening Status (Closes soon / Opens at)"
+    "show_opening_status": "Show Opening Status (Closes soon / Opens at)",
+    "tank_level_entity": "Car Tank Level",
+    "tank_level_entity_helper": "Shows what filling up costs right now at each station.",
+    "tank_size": "Tank Size",
+    "tank_fuel_type": "Fuel Type"
   },
   "card": {
     "station_not_found": "Station not found: {station}",
@@ -91,6 +96,7 @@
     "entity_not_numeric": "Entity does not report a number: {entity}",
     "status_unknown": "Status unknown",
     "discount_badge": "−{amount} ct",
-    "discount_title": "Your discount of {amount} ct/l is deducted when sorting. The price shown is the posted one."
+    "discount_title": "Your discount of {amount} ct/l is deducted when sorting. The price shown is the posted one.",
+    "fill_up": "Fill up {fuel}"
   }
 }

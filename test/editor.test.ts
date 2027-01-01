@@ -47,7 +47,7 @@ describe('TankerkoenigCardEditor', () => {
       const panels = element.shadowRoot?.querySelectorAll<HTMLElement & { expanded?: boolean; header?: string }>(
         'ha-expansion-panel',
       );
-      expect(panels?.length).toBe(3);
+      expect(panels?.length).toBe(4);
 
       const panel = panels![0];
       expect(panel.header).toBe('Address Settings');
@@ -184,6 +184,29 @@ describe('TankerkoenigCardEditor', () => {
       const saved = savedConfig();
       expect(saved.stations).toEqual(['device-1', 'device-2']);
       expect('show_city' in saved).toBe(false);
+    });
+
+    it('should ask for the tank size once a tank level is chosen, and drop a cleared tank level', async () => {
+      type Field = { name: string; schema?: Field[] };
+      const forms = () =>
+        [...(element.shadowRoot?.querySelectorAll('ha-form') ?? [])] as unknown as {
+          schema: Field[];
+          data: TankerkoenigCardConfig;
+        }[];
+      const fields = () =>
+        forms().flatMap((form) => form.schema.flatMap((item) => item.schema ?? item).map((f) => f.name));
+      await element.updateComplete;
+      expect(fields()).toContain('tank_level_entity');
+      expect(fields()).not.toContain('tank_size');
+
+      element.setConfig({ ...config, sort_by: 'e10', tank_level_entity: 'sensor.car_tank_level' });
+      await element.updateComplete;
+      expect(fields()).toEqual(expect.arrayContaining(['tank_size', 'tank_fuel_type']));
+      // The dropdown shows the fuel the card is already using.
+      expect(forms().some((form) => form.data.tank_fuel_type === 'e10')).toBe(true);
+
+      element['_valueChanged']({ detail: { value: { tank_level_entity: undefined } } });
+      expect('tank_level_entity' in savedConfig()).toBe(false);
     });
 
     describe('the deprecated show_address', () => {

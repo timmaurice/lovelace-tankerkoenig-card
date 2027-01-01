@@ -3,7 +3,15 @@ import { property, state } from 'lit/decorators.js';
 import { RgbaStringBase } from 'vanilla-colorful/lib/entrypoints/rgba-string';
 import { HomeAssistant, HassEntity, LovelaceCardEditor, StationConfig, TankerkoenigCardConfig } from './types';
 import { localize } from './localize';
-import { fireEvent, getLogoUrl, handleLogoError, migrateShowAddress, resolveLogoUrl } from './utils';
+import {
+  DEFAULT_FUEL_TYPES,
+  fireEvent,
+  getLogoUrl,
+  handleLogoError,
+  migrateShowAddress,
+  resolveLogoUrl,
+  tankFuelType,
+} from './utils';
 import editorStyles from './styles/editor.styles.scss';
 
 // Conditionally define the rgba-string-color-picker to avoid registration conflicts when another card also uses it.
@@ -78,6 +86,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
   @state() private _selectedTab = 0;
   @state() private _activeColorPicker: string | null = null;
   @state() private _addressExpanded = false;
+  @state() private _tankExpanded = false;
   @state() private _fontExpanded = false;
   @state() private _colorExpanded = false;
   @state() private _isCustomizeDialogOpen = false;
@@ -108,6 +117,7 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
       changedProps.has('_config') ||
       changedProps.has('_selectedTab') ||
       changedProps.has('_addressExpanded') ||
+      changedProps.has('_tankExpanded') ||
       changedProps.has('_fontExpanded') ||
       changedProps.has('_colorExpanded') ||
       changedProps.has('_activeColorPicker') ||
@@ -443,6 +453,64 @@ export class TankerkoenigCardEditor extends LitElement implements LovelaceCardEd
                     if (value.clickable_addresses === false) value.map_provider = 'google';
                     this._valueChanged({ detail: { value } });
                   }}
+                ></ha-form>
+              </div>
+            </ha-expansion-panel>
+
+            <ha-expansion-panel
+              .header=${localize(this.hass, 'component.tankerkoenig-card.editor.groups.tank')}
+              .expanded=${this._tankExpanded}
+              @expanded-changed=${(e: CustomEvent<{ expanded: boolean }>) => {
+                this._tankExpanded = e.detail.expanded;
+              }}
+            >
+              <div class="expansion-content">
+                <ha-form
+                  .schema=${[
+                    {
+                      name: 'tank_level_entity',
+                      selector: { entity: { filter: { domain: 'sensor', unit_of_measurement: '%' } } },
+                    },
+                    ...(this._config.tank_level_entity
+                      ? [
+                          {
+                            name: '',
+                            type: 'grid',
+                            column_min_width: '140px',
+                            schema: [
+                              {
+                                name: 'tank_size',
+                                selector: { number: { min: 1, step: 'any', mode: 'box', unit_of_measurement: 'L' } },
+                              },
+                              {
+                                name: 'tank_fuel_type',
+                                selector: {
+                                  select: {
+                                    mode: 'dropdown',
+                                    options: DEFAULT_FUEL_TYPES.map((fuel) => ({
+                                      value: fuel,
+                                      label: localize(
+                                        this.hass,
+                                        `component.tankerkoenig-card.editor.fuel_type_options.${fuel}`,
+                                      ),
+                                    })),
+                                  },
+                                },
+                              },
+                            ],
+                          },
+                        ]
+                      : []),
+                  ]}
+                  .hass=${this.hass}
+                  .data=${{ ...this._config, tank_fuel_type: tankFuelType(this._config) }}
+                  .computeLabel=${(s: { name: string }) =>
+                    localize(this.hass, `component.tankerkoenig-card.editor.${s.name}`)}
+                  .computeHelper=${(s: { name: string }) =>
+                    s.name === 'tank_level_entity'
+                      ? localize(this.hass, 'component.tankerkoenig-card.editor.tank_level_entity_helper')
+                      : undefined}
+                  @value-changed=${this._valueChanged}
                 ></ha-form>
               </div>
             </ha-expansion-panel>

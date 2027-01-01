@@ -100,8 +100,10 @@
 .row-3 {
   align-items: center;
   display: flex;
+  // Hides the dot of a time that wrapped onto its own line, but not a badge's focus ring.
+  clip-path: inset(-5px);
   flex-wrap: wrap;
-  gap: 4px 8px;
+  gap: 4px 16px;
   margin-top: 2px;
   position: relative;
 }
@@ -129,15 +131,22 @@
   color: var(--secondary-text-color);
   font-size: 0.8em;
   opacity: 0.65;
+  position: relative;
 }
 
+// In the gap before the time, so at the start of a line it falls outside the row.
 .badge-container + .last-updated::before {
   content: '•';
-  margin-right: 8px;
   opacity: 0.5;
+  position: absolute;
+  right: calc(100% + 6px);
 }
 
 @container tankerkoenig-card (max-width: 400px) {
+  .row-3 {
+    column-gap: 8px;
+  }
+
   .badge-container + .last-updated::before {
     display: none;
   }
@@ -242,12 +251,16 @@
     flex: 1 1 6em;
   }
 
+  .price-column {
+    flex-shrink: 1;
+    margin-left: 0;
+    max-width: 100%;
+  }
+
   .prices,
   .prices.prices-side-by-side {
-    flex-shrink: 1;
     flex-wrap: wrap;
     justify-content: flex-start;
-    margin-left: 0;
     max-width: 100%;
     min-width: 0;
     width: auto;

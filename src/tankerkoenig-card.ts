@@ -35,6 +35,8 @@ import {
   translateDays,
   migrateShowAddress,
   fitPrices,
+  DEFAULT_FUEL_TYPES,
+  tankFuelType,
 } from './utils';
 import styles from './styles/card.styles.scss';
 import digitalFont from './styles/digital-font.scss';
@@ -306,6 +308,11 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     }
 
     const candidateEntities: Set<string> = new Set();
+
+    if (config.tank_level_entity) {
+      candidateEntities.add(config.tank_level_entity);
+      if (hass.states[config.tank_level_entity]) watchedEntities.add(config.tank_level_entity);
+    }
 
     config.stations.forEach((station: StationConfig) => {
       const deviceId = typeof station === 'string' ? station : station.device;
@@ -723,12 +730,34 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     this._priceChanges = newPriceChanges;
   }
 
+  /**
+   * What filling the car up costs at a station, minus the user's discount there.
+   * @param station The station to fill up at.
+   * @returns The fuel and the cost in euros, or undefined when there is nothing to work out.
+   */
+  private _fillUpCost(station: Station): { fuel: 'e5' | 'e10' | 'diesel'; cost: number } | undefined {
+    const { tank_level_entity, tank_size } = this._config;
+    const size = Number(tank_size);
+    if (!tank_level_entity || !Number.isFinite(size) || size <= 0) return undefined;
+
+    const { stateObj, value: level } = resolveEntity(this.hass, tank_level_entity, { numeric: true });
+    // A sensor in litres or kilometres would pass for a percentage.
+    const isPercent = (stateObj?.attributes.unit_of_measurement ?? '%') === '%';
+    if (level === undefined || !isPercent || level < 0 || level >= 100) return undefined;
+
+    const fuel = tankFuelType(this._config);
+    const price = fuel && resolveEntity(this.hass, station[fuel], { numeric: true }).value;
+    if (!fuel || price === undefined) return undefined;
+
+    return { fuel, cost: ((size * (100 - level)) / 100) * (price - (station.discount ?? 0) / 100) };
+  }
+
   protected render(): TemplateResult {
     if (!this._config || !this.hass) {
       return html``;
     }
 
-    const fuelTypesToRender = this._config.fuel_types || ['diesel', 'e10', 'e5'];
+    const fuelTypesToRender = this._config.fuel_types || DEFAULT_FUEL_TYPES;
     const fuelTypeMap = {
       e5: { label: 'E5' },
       e10: { label: 'E10' },
@@ -736,10 +765,16 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
     };
 
     const stationEntries = this._visibleStations();
+    const tankLevel = resolveEntity(this.hass, this._config.tank_level_entity);
 
     return html`
       <ha-card .header=${this._config.title}>
         <div class="card-content">
+          ${
+            tankLevel.entityId && tankLevel.problem === 'not_found'
+              ? html`<div class="warning">${entityProblemMessage(this.hass, tankLevel)}</div>`
+              : ''
+          }
           ${stationEntries.map(([stationId, station]) => {
             // The station's attributes - name, address, brand - are read off whichever of its
             // entities is still there. Taking the first configured one on faith crashed the
@@ -911,6 +946,23 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                 >`
               : '';
 
+            // Nobody can fill up at a closed station.
+            const fillUp = isOpen === false ? undefined : this._fillUpCost(station);
+            const fillUpHtml = fillUp
+              ? html`<div class="fill-up">
+                  <ha-icon icon="mdi:gas-station"></ha-icon>
+                  <span class="fill-up-label"
+                    >${localize(this.hass, 'component.tankerkoenig-card.card.fill_up', {
+                      fuel: fuelTypeMap[fillUp.fuel].label,
+                    })}</span
+                  >
+                  <span class="fill-up-cost"
+                    >${formatNumber(fillUp.cost, this.hass, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    €</span
+                  >
+                </div>`
+              : '';
+
             // With the badge hidden the name opens the hours, or they could not be reached (#114).
             const isNameButton = Boolean(openingHours) && !badgeText;
 
@@ -1026,88 +1078,91 @@ export class TankerkoenigCard extends LitElement implements LovelaceCard {
                       : ''
                   }
                 </div>
-                <div
-                  class="prices ${classMap({
-                    'prices-side-by-side':
-                      (this._config.show_prices_side_by_side && this._pricesFit !== 'stacked') || false,
-                  })}"
-                  style=${styleMap(
-                    typeof this._pricesFit === 'number' && this._pricesFit < 1
-                      ? { '--prices-zoom': String(this._pricesFit) }
-                      : {},
-                  )}
-                >
-                  ${fuelTypesToRender.map((fuel) => {
-                    const entityId = station[fuel as 'e5' | 'e10' | 'diesel'];
-                    if (!entityId) return '';
+                <div class="price-column ${classMap({ 'with-fill-up': Boolean(tankLevel.entityId) })}">
+                  <div
+                    class="prices ${classMap({
+                      'prices-side-by-side':
+                        (this._config.show_prices_side_by_side && this._pricesFit !== 'stacked') || false,
+                    })}"
+                    style=${styleMap(
+                      typeof this._pricesFit === 'number' && this._pricesFit < 1
+                        ? { '--prices-zoom': String(this._pricesFit) }
+                        : {},
+                    )}
+                  >
+                    ${fuelTypesToRender.map((fuel) => {
+                      const entityId = station[fuel as 'e5' | 'e10' | 'diesel'];
+                      if (!entityId) return '';
 
-                    // A configured price entity that cannot be read is worth saying out loud:
-                    // rendering '-.--' for a sensor that no longer exists looks like a station
-                    // that happens to report no price, and the user never learns why.
-                    const resolved = resolveEntity(this.hass, entityId, { numeric: true });
-                    if (resolved.problem === 'not_found') {
-                      return html`<div class="warning price-warning">
-                        ${entityProblemMessage(this.hass, resolved)}
-                      </div>`;
-                    }
+                      // A configured price entity that cannot be read is worth saying out loud:
+                      // rendering '-.--' for a sensor that no longer exists looks like a station
+                      // that happens to report no price, and the user never learns why.
+                      const resolved = resolveEntity(this.hass, entityId, { numeric: true });
+                      if (resolved.problem === 'not_found') {
+                        return html`<div class="warning price-warning">
+                          ${entityProblemMessage(this.hass, resolved)}
+                        </div>`;
+                      }
 
-                    const stateObj = resolved.stateObj as NonNullable<typeof resolved.stateObj>;
-                    const isUnavailable = resolved.problem !== undefined;
+                      const stateObj = resolved.stateObj as NonNullable<typeof resolved.stateObj>;
+                      const isUnavailable = resolved.problem !== undefined;
 
-                    const currency = stateObj.attributes.unit_of_measurement || '';
-                    // Splitting the raw state on '.' threw whenever the state carried no
-                    // decimal point at all, taking the whole card down with it.
-                    const { main: mainPrice, superscript: superPrice } =
-                      (isUnavailable ? null : formatPrice(stateObj.state, this.hass)) ?? pricePlaceholder(this.hass);
+                      const currency = stateObj.attributes.unit_of_measurement || '';
+                      // Splitting the raw state on '.' threw whenever the state carried no
+                      // decimal point at all, taking the whole card down with it.
+                      const { main: mainPrice, superscript: superPrice } =
+                        (isUnavailable ? null : formatPrice(stateObj.state, this.hass)) ?? pricePlaceholder(this.hass);
 
-                    const containerStyle = {
-                      '--local-price-bg-color': (this._config.price_bg_color as string) || 'var(--divider-color)',
-                      '--local-price-font-color':
-                        (this._config.price_font_color as string) || 'var(--primary-text-color)',
-                    };
+                      const containerStyle = {
+                        '--local-price-bg-color': (this._config.price_bg_color as string) || 'var(--divider-color)',
+                        '--local-price-font-color':
+                          (this._config.price_font_color as string) || 'var(--primary-text-color)',
+                      };
 
-                    const scale = (this._config.font_scale || 100) / 100;
+                      const scale = (this._config.font_scale || 100) / 100;
 
-                    const priceStyle = {
-                      'font-size': `${1.2 * scale}em`,
-                    };
+                      const priceStyle = {
+                        'font-size': `${1.2 * scale}em`,
+                      };
 
-                    const fuelTypeStyle = {
-                      'font-size': `${0.85 * scale}em`,
-                    };
+                      const fuelTypeStyle = {
+                        'font-size': `${0.85 * scale}em`,
+                      };
 
-                    const priceChangeIndicator =
-                      this._config.show_price_changes && !isUnavailable ? this._priceChanges[entityId] || '' : '';
+                      const priceChangeIndicator =
+                        this._config.show_price_changes && !isUnavailable ? this._priceChanges[entityId] || '' : '';
 
-                    return html`<div
-                      class="price-container ${fuel}"
-                      style=${styleMap(containerStyle)}
-                      @click=${() => this._handleMoreInfo(entityId)}
-                      @keydown=${(e: KeyboardEvent) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          this._handleMoreInfo(entityId);
-                        }
-                      }}
-                      tabindex="0"
-                      role="button"
-                    >
-                      <div class="fuel-header">
-                        <span class="fuel-type" style=${styleMap(fuelTypeStyle)}
-                          >${fuelTypeMap[fuel as keyof typeof fuelTypeMap].label}</span
-                        >
-                        <span
-                          class="price-change-indicator ${classMap({
-                            'price-up': priceChangeIndicator === 'up',
-                            'price-down': priceChangeIndicator === 'down',
-                          })}"
-                        ></span>
-                      </div>
-                      <span class="price" style=${styleMap(priceStyle)}
-                        >${mainPrice}<sup>${superPrice}</sup><span class="currency">${currency}</span></span
+                      return html`<div
+                        class="price-container ${fuel}"
+                        style=${styleMap(containerStyle)}
+                        @click=${() => this._handleMoreInfo(entityId)}
+                        @keydown=${(e: KeyboardEvent) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            this._handleMoreInfo(entityId);
+                          }
+                        }}
+                        tabindex="0"
+                        role="button"
                       >
-                    </div>`;
-                  })}
+                        <div class="fuel-header">
+                          <span class="fuel-type" style=${styleMap(fuelTypeStyle)}
+                            >${fuelTypeMap[fuel as keyof typeof fuelTypeMap].label}</span
+                          >
+                          <span
+                            class="price-change-indicator ${classMap({
+                              'price-up': priceChangeIndicator === 'up',
+                              'price-down': priceChangeIndicator === 'down',
+                            })}"
+                          ></span>
+                        </div>
+                        <span class="price" style=${styleMap(priceStyle)}
+                          >${mainPrice}<sup>${superPrice}</sup><span class="currency">${currency}</span></span
+                        >
+                      </div>`;
+                    })}
+                  </div>
+                  ${fillUpHtml}
                 </div>
                 <!--
                   A line of its own beneath the whole station row, not a tooltip floating over

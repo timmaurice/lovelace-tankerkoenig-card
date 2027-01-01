@@ -655,6 +655,91 @@ describe('TankerkoenigCard', () => {
       });
     });
 
+    describe('cost of a full tank', () => {
+      const LEVEL = 'sensor.car_tank_level';
+      const costs = () =>
+        [...(element.shadowRoot?.querySelectorAll('.station') ?? [])].map((station) =>
+          station.querySelector('.fill-up')?.textContent?.replace(/\s+/g, ' ').trim(),
+        );
+      const levelState = (state: string, unit = '%') =>
+        ({ entity_id: LEVEL, state, attributes: { unit_of_measurement: unit } }) as unknown as HassEntity;
+      const setLevel = async (state: string, unit?: string) => {
+        element.hass = { ...element.hass, states: { ...element.hass.states, [LEVEL]: levelState(state, unit) } };
+        await element.updateComplete;
+      };
+      const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.800', diesel: '1.600' });
+      const tank = { tank_level_entity: LEVEL, tank_size: 50 };
+
+      it('should show nothing without the configuration', async () => {
+        await setupCard({}, station1);
+        await setLevel('75');
+        expect(costs()).toEqual([undefined]);
+        expect(element.shadowRoot?.querySelector('.warning')).toBeNull();
+      });
+
+      it('should use the fuel of the car, else the one sorted by, else the first one shown', async () => {
+        await setupCard(tank, station1);
+        await setLevel('75');
+        expect(costs()).toEqual(['Fill up Diesel 20.00 €']);
+
+        element.setConfig({ ...config, fuel_types: ['e10', 'diesel'] });
+        await element.updateComplete;
+        expect(costs()).toEqual(['Fill up E10 22.50 €']);
+
+        element.setConfig({ ...config, sort_by: 'e10' });
+        await element.updateComplete;
+        expect(costs()).toEqual(['Fill up E10 22.50 €']);
+
+        element.setConfig({ ...config, sort_by: 'e10', tank_fuel_type: 'diesel' });
+        await element.updateComplete;
+        expect(costs()).toEqual(['Fill up Diesel 20.00 €']);
+      });
+
+      it('should deduct the discount of the station', async () => {
+        const stations = [{ device: station1.device_id, discount: 2 }];
+        await setupCard({ ...tank, sort_by: 'e10', stations }, station1);
+        await setLevel('75');
+        expect(costs()).toEqual(['Fill up E10 22.25 €']);
+      });
+
+      it('should follow the tank level', async () => {
+        await setupCard({ ...tank, sort_by: 'e10' }, station1);
+        await setLevel('75');
+        await setLevel('0');
+        expect(costs()).toEqual(['Fill up E10 90.00 €']);
+      });
+
+      it.each([['unavailable'], ['unknown'], ['100'], ['120'], ['-1'], ['30', 'L']])(
+        'should show no cost for a tank level of %s %s',
+        async (state, unit?: string) => {
+          await setupCard(tank, station1);
+          await setLevel(state, unit);
+          expect(costs()).toEqual([undefined]);
+        },
+      );
+
+      it.each([undefined, 0, -50, 'big'])('should show no cost for a tank size of %s', async (size) => {
+        await setupCard({ ...tank, tank_size: size as number }, station1);
+        await setLevel('75');
+        expect(costs()).toEqual([undefined]);
+      });
+
+      it('should show no cost for a closed station or one without a price', async () => {
+        const closed = createMockStation('closed', 'Closed', 'Brand', { e10: '1.700' }, 'off');
+        const noPrice = createMockStation('noprice', 'No price', 'Brand', { e10: 'unknown' });
+        const noFuel = createMockStation('nofuel', 'No fuel', 'Brand', { diesel: '1.600' });
+        await setupCard({ ...tank, fuel_types: ['e10'] }, station1, closed, noPrice, noFuel);
+        await setLevel('75');
+        expect(costs()).toEqual(['Fill up E10 22.50 €', undefined, undefined, undefined]);
+      });
+
+      it('should name a tank level entity that does not exist', async () => {
+        await setupCard(tank, station1);
+        expect(element.shadowRoot?.querySelector('.warning')?.textContent).toBe(`Entity not found: ${LEVEL}`);
+        expect(costs()).toEqual([undefined]);
+      });
+    });
+
     it('should keep the configured order when a discount makes two prices equal', async () => {
       // 1.501 - 0.01 is 1.4909999999999999 in floating point, so station 2 used to win this tie.
       const station1 = createMockStation('station1', 'Station 1', 'Brand1', { e10: '1.491' });
