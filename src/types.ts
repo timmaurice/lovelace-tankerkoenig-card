@@ -124,4 +124,10 @@ export interface TankerkoenigCardConfig extends LovelaceCardConfig {
   price_font_color?: string;
   show_24_7_badge?: boolean;
   show_opening_status?: boolean;
+  /** The car's tank level in percent. Together with tank_size it turns on the cost of a full tank. */
+  tank_level_entity?: string;
+  /** Tank size in litres. */
+  tank_size?: number;
+  /** The fuel the car takes. Defaults to the one in sort_by, otherwise the first one shown. */
+  tank_fuel_type?: 'e5' | 'e10' | 'diesel';
 }

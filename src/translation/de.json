@@ -4,6 +4,7 @@
       "core": "Grundeinstellungen",
       "display": "Anzeige",
       "address": "Adresseinstellungen",
+      "tank": "Kosten fürs Volltanken",
       "font": "Schriftarteinstellungen",
       "color": "Farbeinstellungen"
     },
@@ -54,7 +55,11 @@
     "show_address_info": "Adressanzeige",
     "show_address_detail": "Jeder Schalter steuert die Sichtbarkeit eines Teils der Adresse. Wenn keiner ausgewählt ist, wird die Adresse ausgeblendet.",
     "show_24_7_badge": "24/7-Badge anzeigen",
-    "show_opening_status": "Öffnungsstatus anzeigen (Schließt bald / Öffnet um)"
+    "show_opening_status": "Öffnungsstatus anzeigen (Schließt bald / Öffnet um)",
+    "tank_level_entity": "Tankstand des Autos",
+    "tank_level_entity_helper": "Zeigt an jeder Tankstelle, was Volltanken gerade kostet.",
+    "tank_size": "Tankgröße",
+    "tank_fuel_type": "Kraftstoff"
   },
   "card": {
     "station_not_found": "Tankstelle nicht gefunden: {station}",
@@ -91,6 +96,7 @@
     "entity_not_numeric": "Entität liefert keinen Zahlenwert: {entity}",
     "status_unknown": "Status unbekannt",
     "discount_badge": "−{amount} ct",
-    "discount_title": "Dein Rabatt von {amount} ct/l wird beim Sortieren abgezogen. Angezeigt wird der ausgeschriebene Preis."
+    "discount_title": "Dein Rabatt von {amount} ct/l wird beim Sortieren abgezogen. Angezeigt wird der ausgeschriebene Preis.",
+    "fill_up": "Volltanken {fuel}"
   }
 }

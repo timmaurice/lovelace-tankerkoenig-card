@@ -893,3 +893,16 @@ export function migrateShowAddress(config: TankerkoenigCardConfig): Tankerkoenig
     show_city: config.show_city ?? false,
   };
 }
+
+export const DEFAULT_FUEL_TYPES: NonNullable<TankerkoenigCardConfig['fuel_types']> = ['diesel', 'e10', 'e5'];
+
+/**
+ * The fuel the cost of a full tank is worked out for: the configured one, otherwise the one the
+ * stations are sorted by, otherwise the first one shown.
+ * @param config The card configuration.
+ * @returns The fuel, or undefined when the card shows none at all.
+ */
+export function tankFuelType(config: TankerkoenigCardConfig): TankerkoenigCardConfig['tank_fuel_type'] {
+  const { tank_fuel_type, sort_by, fuel_types } = config;
+  return tank_fuel_type || (sort_by && sort_by !== 'none' ? sort_by : (fuel_types || DEFAULT_FUEL_TYPES)[0]);
+}
