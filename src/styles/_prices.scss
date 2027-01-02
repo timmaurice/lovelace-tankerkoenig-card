@@ -8,7 +8,7 @@
   // A single fuel is narrower than the cost of a full tank. Set at every station, also at one
   // without a cost, so the prices line up.
   &.with-fill-up {
-    min-width: 5.5em;
+    min-width: 7.2em;
 
     .price-container {
       flex-grow: 1;
@@ -25,11 +25,11 @@
   container-name: fill-up;
   container-type: inline-size;
   display: flex;
+  flex-wrap: wrap;
   font-size: 0.75em;
   gap: 4px;
   line-height: 1;
   padding: 5px 8px;
-  white-space: nowrap;
 
   ha-icon {
     --mdc-icon-size: 1.3em;
@@ -39,23 +39,17 @@
   }
 }
 
-.fill-up-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .fill-up-cost {
   font-weight: 600;
   margin-left: auto;
+  white-space: nowrap;
 }
 
-// Next to one or two fuels, or below stacked prices, there is only room for the icon and the
-// cost. The label stays for screen readers.
-@container fill-up (max-width: 14em) {
-  .fill-up-label {
-    clip-path: inset(50%);
-    position: absolute;
-    width: 1px;
+// Next to one or two fuels, or below stacked prices, the icon makes room for the text. If that
+// is not enough, the cost wraps onto a second line.
+@container fill-up (max-width: 15em) {
+  .fill-up ha-icon {
+    display: none;
   }
 }
 
@@ -151,7 +145,6 @@
   .prices {
     display: flex;
     flex-direction: column;
-    width: fit-content;
   }
 
   .price-container {

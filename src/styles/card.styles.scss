@@ -152,6 +152,47 @@
   }
 }
 
+// Stacked prices are taller than the text next to them. There the cost of a full tank goes below
+// the text, into the free space, instead of making the station even taller.
+@container tankerkoenig-card (min-width: 280px) and (max-width: 400px) {
+  // The bar is not below these prices, so they need no room for it.
+  .with-fill-up:has(.price-container + .price-container) {
+    min-width: 0;
+  }
+
+  .station:has(.price-container + .price-container):has(.prices:not(.prices-side-by-side) + .fill-up) {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+
+    .price-column {
+      display: contents;
+    }
+
+    .logo-container,
+    .prices {
+      grid-row: 1 / span 2;
+    }
+
+    .prices {
+      grid-column: 3;
+    }
+
+    .info {
+      align-self: end;
+    }
+
+    .fill-up {
+      align-self: start;
+      grid-area: 2 / 2;
+      margin-top: -6px;
+    }
+
+    .opening-hours-callout {
+      grid-column: 1 / -1;
+    }
+  }
+}
+
 .station-name {
   box-sizing: border-box;
   display: block;
