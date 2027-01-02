@@ -7,12 +7,14 @@
  * the callout keeps out of the way of the row below it.
  */
 import { test, expect } from './fixtures/hass';
-import { setState, stubOpeningTimes, useDashboard } from './helpers/homeassistant';
+import { removeState, setState, stubOpeningTimes, useDashboard } from './helpers/homeassistant';
 import { findStations, restoreStations, seedStation, type StationEntities } from './helpers/stations';
 
 const HOURS = [{ days: 'Mo-Fr', start_time: '06:00:00', end_time: '22:00:00' }];
 // The same hours as the attribute a Home Assistant without the get_opening_times action reports.
 const HOURS_ATTRIBUTE = 'Mo-Fr 06:00-22:00';
+
+const TANK_LEVEL = 'sensor.e2e_callout_tank_level';
 
 const NAMES = ['E2E Callout Oben', 'E2E Callout Unten'];
 
@@ -47,6 +49,8 @@ test.beforeAll(async () => {
     });
   }
 
+  await setState(TANK_LEVEL, '50', { unit_of_measurement: '%' });
+
   urlPath = await useDashboard('callout', {
     views: [
       {
@@ -70,12 +74,25 @@ test.beforeAll(async () => {
           },
         ],
       },
+      {
+        title: 'Full tank',
+        cards: [
+          {
+            type: 'custom:tankerkoenig-card',
+            title: 'E2E callout with the cost of a full tank',
+            tank_level_entity: TANK_LEVEL,
+            tank_size: 50,
+            stations: stations.map((station, index) => ({ device: station.deviceId, name: NAMES[index] })),
+          },
+        ],
+      },
     ],
   });
 });
 
 test.afterAll(async () => {
   await restoreStations();
+  await removeState(TANK_LEVEL);
 });
 
 /** Opens the first station's callout and hands back the boxes that must not overlap. */
@@ -188,6 +205,24 @@ test.describe('The opening-hours callout', () => {
     const arrowX = calloutBox.x + arrowLeft;
     expect(arrowX).toBeGreaterThanOrEqual(badgeBox.x - 1);
     expect(arrowX).toBeLessThanOrEqual(badgeBox.x + badgeBox.width + 1);
+  });
+
+  test('opens between the badge and the cost of a full tank on a phone', async ({ page }) => {
+    await stubOpeningTimes(page, hoursByStatus());
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/${urlPath}/2`);
+    const station = page.locator('tankerkoenig-card .station').first();
+    await expect(station.locator('.fill-up')).toBeVisible({ timeout: 60_000 });
+    const badgeBefore = (await station.locator('.badge').boundingBox())!;
+
+    const { callout } = await openFirstCallout(page);
+
+    const calloutBox = (await callout.boundingBox())!;
+    const fillUp = (await station.locator('.fill-up').boundingBox())!;
+    const badge = (await station.locator('.badge').boundingBox())!;
+    expect(fillUp.y).toBeGreaterThanOrEqual(calloutBox.y + calloutBox.height);
+    // A second tap in the same place has to close it again.
+    expect(Math.abs(badge.y - badgeBefore.y)).toBeLessThanOrEqual(2);
   });
 
   test('opens from the station name when the badge is hidden', async ({ page }) => {

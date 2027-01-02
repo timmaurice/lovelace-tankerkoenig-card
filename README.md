@@ -190,7 +190,7 @@ tank_size: 50 # example, use your car's tank size in litres
 tank_fuel_type: e10
 ```
 
-The cost is shown in a bar below the prices. At a tank level of 75 %, it is the price of the missing 12.5 litres, minus your `discount` at that station. Without `tank_fuel_type`, the card uses the fuel type in `sort_by`, or the first one in `fuel_types` when the stations are not sorted by price. The cost is left out while the tank is full, the tank level is unavailable, or the station is closed or has no price.
+The cost is shown in a bar below the prices. On a phone, where the prices are stacked, it is below the address. At a tank level of 75 %, it is the price of the missing 12.5 litres, minus your `discount` at that station. Without `tank_fuel_type`, the card uses the fuel type in `sort_by`, or the first one in `fuel_types` when the stations are not sorted by price. The cost is left out while the tank is full, the tank level is unavailable, or the station is closed or has no price.
 
 ### Opening Times
 
